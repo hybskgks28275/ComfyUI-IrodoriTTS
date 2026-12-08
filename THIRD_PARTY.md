@@ -71,3 +71,5 @@ or unsuitable for the GPU. No training scripts or optimizers are bundled.
 The v5 inference modules in `src/modules/vendor/irodori_v5` are adapted from [Irodori-TTS](https://github.com/Aratako/Irodori-TTS/tree/2cb61fbec0594815809cb59ed01487b1c7157060), under the accompanying MIT license. The integration uses the shared ComfyUI attention and watermark backends and supports CPU staging for Dynamic VRAM. [Model license and use conditions](https://huggingface.co/Aratako/Irodori-TTS-v5-Small/blob/c3d7e80b0a139367c55c366b1b66106fed10ba06/README.md)
 
 The English v5 palette entries are translations of the Japanese [Drama-3-Japanese tag list](https://huggingface.co/Aratako/Drama-3-Japanese/blob/e3762febfc794eaa1d08ee9931215365f92968a8/TAG_LIST.md). They are free-form prompts for Irodori v5.
+
+The inline tag search uses the upstream [Irodori-TTS tag catalog](https://github.com/Aratako/Irodori-TTS/blob/2cb61fbec0594815809cb59ed01487b1c7157060/docs/tags.csv), bundled as `web/tags.csv` under the upstream MIT license.
