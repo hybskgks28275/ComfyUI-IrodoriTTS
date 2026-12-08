@@ -82,6 +82,8 @@ Find **Irodori TTS Generate** in the `audio/Irodori TTS` category, or open a wor
 
 In the v5 Text field, type `[` to search 17,425 tags from the bundled Irodori-TTS `tags.csv`. Each result shows the English tag alongside its Japanese meaning. Choosing a result inserts only the bracketed English tag. Type part of an English tag, for example `[whisp`. Click a suggestion or select it with the arrow keys and press Enter or Tab to insert the complete bracketed tag. Esc dismisses suggestions. Search works offline. [Irodori-TTS search catalog](https://github.com/Aratako/Irodori-TTS/blob/2cb61fbec0594815809cb59ed01487b1c7157060/docs/tags.csv)
 
+In the same field, type `<` to see all seven scoped tags with their Japanese meanings. For example, selecting `<whisper>` after typing `<wh` inserts `<whisper></whisper>` and places the cursor between the tags. Type `</` to complete a closing tag.
+
 Choose a checkpoint in `model_name`. The button directly below Text changes with the model, including quantized variants.
 
 | Selected model | Palette |
