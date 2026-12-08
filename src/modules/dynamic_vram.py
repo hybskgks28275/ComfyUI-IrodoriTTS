@@ -112,7 +112,7 @@ def adapt_model(model):
         if type(module) is nn.Linear and type(module.weight).__module__.startswith("torchao."):
             module = QuantizedLinear(module)
             counts["quantized"] += 1
-        elif type(module).__name__ == "RMSNorm" and type(module).__module__.endswith(".irodori_tts.model"):
+        elif type(module).__name__ == "RMSNorm" and type(module).__module__.endswith((".irodori_tts.model", ".irodori_v5.layers")):
             module = IrodoriRMSNorm(module)
             counts["ordinary"] += 1
         elif type(module).__name__ == "T5Gemma2RMSNorm" and type(module).__module__ == "transformers.models.t5gemma2.modeling_t5gemma2":

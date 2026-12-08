@@ -40,7 +40,14 @@ class SilentCipherWatermarker:
             return None
 
         try:
-            return silentcipher.get_model(model_type=model_type, device=device)
+            from ...model_storage import model_file
+
+            subfolder = {"44.1k": "44_1_khz/73999_iteration", "16k": "16_khz/97561_iteration"}[model_type]
+            for filename in ("enc_c.ckpt", "dec_c.ckpt", "dec_m_0.ckpt", "hparams.yaml"):
+                path = model_file("irodori_tts/SilentCipher", "sony/silentcipher",
+                                  "a1c4d021905e0dc5b24be5f68db5fc4dba410ee1", f"{subfolder}/{filename}")
+            return silentcipher.get_model(model_type=model_type, device=device,
+                                          ckpt_path=str(path.parent), config_path=str(path.parent / "hparams.yaml"))
         except Exception as exc:
             logger.warning(
                 "SilentCipher model could not be loaded (%s); generated audio will not be "

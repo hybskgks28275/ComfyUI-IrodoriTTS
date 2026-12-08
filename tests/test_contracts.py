@@ -266,7 +266,7 @@ class QuantizedRuntimeTests(unittest.TestCase):
         with patch.object(quantized_runtime, "_require_torchao_safetensors", side_effect=RuntimeError("missing")), \
              patch.object(torch.cuda, "is_bf16_supported", return_value=True), \
              patch.object(torch.cuda, "get_device_capability", return_value=(8, 6)):
-            with self.assertRaisesRegex(RuntimeError, "requirements-quantized.txt"):
+            with self.assertRaisesRegex(RuntimeError, "requirements.txt"):
                 quantized_runtime.resolve_quantized_precision("Irodori-TTS-v4-Large-Quantized/int8-weight-only", "cuda", "fp32")
 
 
@@ -306,7 +306,8 @@ class ModeTests(unittest.TestCase):
         self.assertTrue(selector.optional)
         self.assertEqual(selector.default, "Irodori-TTS-v4.1-Small")
         self.assertEqual(selector.options[:2], ["Irodori-TTS-v4.1-Small", "Irodori-TTS-v4-Large"])
-        self.assertEqual(len(selector.options), 12)
+        self.assertEqual(len(selector.options), 18)
+        self.assertIn("Irodori-TTS-v5-Small", selector.options)
         dynamic = next(item for item in nodes.IrodoriTTSGenerate.define_schema().inputs if item.id == "dynamic_vram")
         self.assertEqual(dynamic.id, "dynamic_vram")
         self.assertTrue(dynamic.default)
