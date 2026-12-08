@@ -54,7 +54,7 @@ def require_lora_support():
         from .vendor.irodori_tts.lora import _require_peft
         _require_peft()
     except (ImportError, RuntimeError) as exc:
-        raise RuntimeError("LoRA requires PEFT. Install requirements-lora.txt in ComfyUI's Python environment.") from exc
+        raise RuntimeError("LoRA requires PEFT. Install requirements.txt in ComfyUI's Python environment.") from exc
 
 
 def apply_lora(runtime, path, strength):

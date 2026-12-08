@@ -21,7 +21,7 @@ def resolve_quantized_precision(model_name: str, device: str, precision: str) ->
     except (ImportError, RuntimeError) as exc:
         raise RuntimeError(
             "Cannot load torchao for quantized models. In the ComfyUI Python environment, run "
-            "pip install -r requirements-quantized.txt."
+            "pip install -r requirements.txt."
         ) from exc
     # Quantized tensor subclasses must retain their BF16 compute dtype.
     return "bf16"

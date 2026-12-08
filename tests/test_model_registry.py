@@ -48,7 +48,8 @@ class RegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'default_model'):self.load(config)
 
     def test_shipped_registry_keeps_existing_choices(self):
-        self.assertEqual(len(models.MODEL_SPECS),12)
+        self.assertEqual(len(models.MODEL_SPECS),18)
+        self.assertEqual(models.MODEL_SPECS["Irodori-TTS-v5-Small"][1], "c3d7e80b0a139367c55c366b1b66106fed10ba06")
         self.assertEqual(models.DEFAULT_MODEL,'Irodori-TTS-v4.1-Small')
         self.assertEqual(models.MODEL_SPECS['Irodori-TTS-v4-Large'][0],'Aratako/Irodori-TTS-v4-Large')
 

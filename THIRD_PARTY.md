@@ -54,11 +54,10 @@ Pinned model revisions:
 
 The Small/ModernBERT and Large/T5Gemma2 inference paths require Transformers >=5.3,<6. The upstream
 application requirements also cover training and other backbones; they are not
-installed wholesale by this node. PEFT 0.19.x (Apache-2.0) is optional for LoRA
-inference, listed in `requirements-lora.txt`; Gradio is not required.
-The official quantized checkpoints additionally require torchao 0.16.x
-([pytorch/ao](https://github.com/pytorch/ao), BSD-3-Clause), listed separately in
-`requirements-quantized.txt`; ordinary models do not require this optional dependency.
+installed wholesale by this node. The shared `requirements.txt` includes PEFT 0.19.x
+(Apache-2.0) for LoRA inference and torchao 0.16.x
+([pytorch/ao](https://github.com/pytorch/ao), BSD-3-Clause) for official quantized
+checkpoints. Gradio is not required.
 
 The 2026-10-22/25 changes include rare-token splitting (`82c9980`), reference latent
 caching (`73584b4`), the cuDNN SDPA opt-out (`a37cd8d`), cross-request batching
@@ -66,3 +65,9 @@ caching (`73584b4`), the cuDNN SDPA opt-out (`a37cd8d`), cross-request batching
 dependency closure includes the upstream `attention.py`, `token_split.py`, and
 `meanflow.py`. FlashAttention-3 remains optional; SDPA is used when it is absent
 or unsuitable for the GPU. No training scripts or optimizers are bundled.
+
+## Irodori-TTS v5 Small
+
+The v5 inference modules in `src/modules/vendor/irodori_v5` are adapted from [Irodori-TTS](https://github.com/Aratako/Irodori-TTS/tree/2cb61fbec0594815809cb59ed01487b1c7157060), under the accompanying MIT license. The integration uses the shared ComfyUI attention and watermark backends and supports CPU staging for Dynamic VRAM. [Model license and use conditions](https://huggingface.co/Aratako/Irodori-TTS-v5-Small/blob/c3d7e80b0a139367c55c366b1b66106fed10ba06/README.md)
+
+The English v5 palette entries are translations of the Japanese [Drama-3-Japanese tag list](https://huggingface.co/Aratako/Drama-3-Japanese/blob/e3762febfc794eaa1d08ee9931215365f92968a8/TAG_LIST.md). They are free-form prompts for Irodori v5.

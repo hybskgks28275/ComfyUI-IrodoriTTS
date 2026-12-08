@@ -20,6 +20,23 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      # comfy-cli reads project.dependencies directly when publishing.
+      - name: Resolve Registry dependencies from requirements.txt
+        shell: python
+        run: |
+          import json
+          import tomllib
+          from pathlib import Path
+
+          path = Path("pyproject.toml")
+          source = path.read_text()
+          config = tomllib.loads(source)
+          (requirements,) = config["tool"]["setuptools"]["dynamic"]["dependencies"]["file"]
+          deps = [line.strip() for line in Path(requirements).read_text().splitlines()
+                  if line.strip() and not line.lstrip().startswith("#")]
+          resolved = source.replace('dynamic = ["dependencies"]', "dependencies = " + json.dumps(deps))
+          assert tomllib.loads(resolved)["project"]["dependencies"] == deps
+          path.write_text(resolved)
       - name: Publish custom nodes
         uses: Comfy-Org/publish-node-action@d2366e7abb6ab16f3bb03e3520ae25c8cf749bc9
         with:

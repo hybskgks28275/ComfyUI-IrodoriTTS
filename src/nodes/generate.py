@@ -98,7 +98,7 @@ class IrodoriTTSGenerate(io.ComfyNode):
                 io.Float.Input("cfg_text", default=3.0, min=0.0, max=20.0, step=0.1),
                 io.Float.Input("cfg_reference", default=5.0, min=0.0, max=20.0, step=0.1),
                 io.Float.Input("cfg_caption", default=3.0, min=0.0, max=20.0, step=0.1),
-                io.Float.Input("seconds", default=0.0, min=0.0, max=30.0, step=0.1,
+                io.Float.Input("seconds", default=0.0, min=0.0, max=60.0, step=0.1,
                                tooltip="Use 0 to predict the duration automatically, or specify a fixed duration in seconds."),
                 io.Float.Input("duration_scale", default=1.0, min=0.1, max=3.0, step=0.05),
                 io.Combo.Input("device", options=["auto", "cuda", "cpu"], default="auto"),
@@ -138,6 +138,13 @@ class IrodoriTTSGenerate(io.ComfyNode):
                              tooltip="Maximum characters per section. Prefer punctuation and line breaks."),
                 io.Int.Input("pause_ms", optional=True, default=250, min=0, max=10000,
                              tooltip="Silence between sections in milliseconds. Set to 0 for no added pause."),
+                io.String.Input("style_caption", optional=True, multiline=True, default="",
+                                tooltip="v5 delivery, emotion and pace. May be combined with a reference or voice caption."),
+                io.Float.Input("cfg_style", optional=True, default=5.0, min=0.0, max=20.0, step=0.1),
+                io.Float.Input("cfg_tag", optional=True, default=5.0, min=0.0, max=20.0, step=0.1),
+                io.Audio.Input("continuation_audio", optional=True),
+                io.String.Input("original_text", optional=True, multiline=True, default="",
+                                tooltip="v5 transcript of the preceding audio. Put only the new speech in Text."),
             ],
             outputs=[io.Audio.Output("audio")],
         )
@@ -149,10 +156,20 @@ class IrodoriTTSGenerate(io.ComfyNode):
                 model_name=DEFAULT_MODEL, dynamic_vram=True, speaker_embedding=NONE,
                 speaker_uncond_mode="mask", lora_adapter=NONE, lora_strength=1.0,
                 split_rare_tokens=True, attention_backend="auto", length_check=False,
-                long_generation=False, chunk_max_chars=80, pause_ms=250) -> io.NodeOutput:
+                long_generation=False, chunk_max_chars=80, pause_ms=250, style_caption="", cfg_style=5.0, cfg_tag=5.0,
+                continuation_audio=None, original_text="") -> io.NodeOutput:
         global _RUNTIME, _RUNTIME_KEY, _RUNTIME_MANAGER, _RUNTIME_LORA_KEY
         if model_name not in MODEL_SPECS:
             raise ValueError(f"Unsupported model_name: {model_name}")
+        v5 = MODEL_SPECS[model_name][0] in {
+            "Aratako/Irodori-TTS-v5-Small", "Aratako/Irodori-TTS-v5-Small-Quantized",
+        }
+        if not v5 and (seconds > 30 or style_caption.strip() or continuation_audio is not None or original_text.strip()):
+            raise ValueError("Style caption, continuation and durations over 30 seconds require v5.")
+        if (continuation_audio is not None) != bool(original_text.strip()):
+            raise ValueError("Provide both continuation_audio and its original_text.")
+        if continuation_audio is not None and long_generation:
+            raise ValueError("Disable split generation when providing continuation audio.")
         if mode not in MODES:
             raise ValueError(f"Unsupported mode: {mode}")
         if not text.strip():
@@ -187,7 +204,7 @@ class IrodoriTTSGenerate(io.ComfyNode):
                 raise ValueError("Connect Load Reference Audios or Load Audio to reference_audio.")
         if use_reference and not references:
             raise ValueError("This mode requires reference_audio. Connect a reference audio loader.")
-        if use_caption and not caption.strip():
+        if use_caption and not caption.strip() and not (v5 and style_caption.strip()):
             raise ValueError("This mode requires a caption.")
         if device not in {"auto", "cuda", "cpu"} or codec_device not in {"cuda", "cpu"}:
             raise ValueError("Invalid device / codec_device.")
@@ -203,7 +220,10 @@ class IrodoriTTSGenerate(io.ComfyNode):
             raise ValueError("bf16 requires a compatible CUDA GPU. Set precision to fp32.")
 
         # Lazy import keeps node discovery independent of optional codec dependencies.
-        from ..modules.vendor.irodori_tts.inference_runtime import InferenceRuntime, RuntimeKey, SamplingRequest
+        if v5:
+            from ..modules.vendor.irodori_v5.inference_runtime import InferenceRuntime, RuntimeKey, SamplingRequest
+        else:
+            from ..modules.vendor.irodori_tts.inference_runtime import InferenceRuntime, RuntimeKey, SamplingRequest
         use_dynamic = bool(dynamic_vram and device == "cuda" and
                            getattr(getattr(comfy, "memory_management", None), "aimdo_enabled", False))
 
@@ -214,6 +234,10 @@ class IrodoriTTSGenerate(io.ComfyNode):
             succeeded = False
             try:
                 with tempfile.TemporaryDirectory(prefix="irodori-") as tmp:
+                    preceding_path = None
+                    if continuation_audio is not None:
+                        preceding_path = Path(tmp) / "preceding.wav"
+                        prepare_reference(continuation_audio, preceding_path)
                     reference_paths = []
                     reference_cache_key = []
                     for index, audio in enumerate(references):
@@ -240,7 +264,10 @@ class IrodoriTTSGenerate(io.ComfyNode):
                         # synthesis enters its own inference_mode afterwards.
                         with torch.inference_mode(False), torch.no_grad():
                             runtime_class = InferenceRuntime
-                            if lora_path:
+                            if lora_path and v5:
+                                from ..modules.personalized_v5 import PersonalizedV5Runtime
+                                runtime_class = PersonalizedV5Runtime
+                            elif lora_path:
                                 from ..modules.personalized_runtime import PersonalizedRuntime
                                 runtime_class = PersonalizedRuntime
                             _RUNTIME = runtime_class.from_key(key)
@@ -279,18 +306,33 @@ class IrodoriTTSGenerate(io.ComfyNode):
                         mm.throw_exception_if_processing_interrupted()
                         if long_generation:
                             log(f"[long_generation] Section {index + 1}/{len(chunks)}")
+                        if v5:
+                            speaker_condition = use_reference or use_speaker
+                            caption_text = caption.strip() if use_caption else ""
+                            if speaker_condition and caption_text and style_caption.strip():
+                                raise ValueError("Use one style description when a reference or speaker embedding is selected.")
+                            conditions = dict(
+                                voice_caption=(caption_text or None) if not speaker_condition else None,
+                                style_caption=style_caption.strip() or (caption_text if speaker_condition else None),
+                                cfg_scale_voice=cfg_caption, cfg_scale_style=cfg_style, cfg_scale_tag=cfg_tag,
+                                continuation_wav=str(preceding_path) if preceding_path else None,
+                                original_text=original_text.strip() or None,
+                            )
+                        else:
+                            conditions = dict(caption=caption if use_caption else None, cfg_scale_caption=cfg_caption,
+                                              no_ref=not (use_reference or use_speaker),
+                                              reference_cache_key=tuple(reference_cache_key) if reference_paths else None)
                         request = SamplingRequest(
-                            text=chunk, caption=caption if use_caption else None,
+                            text=chunk, **conditions,
                             ref_wavs=reference_paths or None,
-                            reference_cache_key=tuple(reference_cache_key) if reference_paths else None,
                             ref_embed=str(speaker_path) if speaker_path else None,
                             speaker_uncond_mode=speaker_uncond_mode,
-                            no_ref=not (use_reference or use_speaker), seed=(seed + index) % (1 << 64), num_steps=steps,
+                            seed=(seed + index) % (1 << 64), num_steps=steps,
                             cfg_scale_text=cfg_text, cfg_scale_speaker=cfg_reference,
-                            cfg_scale_caption=cfg_caption, seconds=seconds or None,
+                            seconds=seconds or None,
                             duration_scale=duration_scale,
                         )
-                        if length_check and request.seconds is None:
+                        if length_check and not v5 and request.seconds is None:
                             from ..modules.vendor.irodori_tts import length_check as duration_check
                             result, length_info = duration_check.synthesize(
                                 _RUNTIME, request, log_fn=log, step_callback=step_callback,

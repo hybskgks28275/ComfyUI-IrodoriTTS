@@ -2,7 +2,7 @@
 
 [日本語](README.md) | **English**
 
-ComfyUI custom nodes for Japanese text-to-speech with Irodori-TTS v4.1 Small, v4 Large, and their official quantized variants. The nodes use the ComfyUI V3 API (`ComfyExtension`, `io.ComfyNode`, and `define_schema`) and output 48 kHz mono ComfyUI `AUDIO`.
+ComfyUI custom nodes for Japanese text-to-speech with Irodori-TTS v5 Small, v4.1 Small, v4 Large, and their official quantized variants. The nodes use the ComfyUI V3 API (`ComfyExtension`, `io.ComfyNode`, and `define_schema`) and output 48 kHz mono ComfyUI `AUDIO`.
 
 | Mode | Inputs |
 | --- | --- |
@@ -28,43 +28,39 @@ Node labels and custom controls are in English by default. To use Japanese, sele
 - A CUDA-enabled PyTorch installation and a compatible NVIDIA GPU for CUDA generation. Standard checkpoints also run on the CPU.
 - For quantized checkpoints, see the [GPU requirements](#official-quantized-models).
 
-### Install the nodes and dependencies
+### Install with ComfyUI-Manager
 
-From the ComfyUI directory that contains `main.py`, clone this repository:
+1. Open **Manager** in ComfyUI and search the custom node list for `irodori-tts-nodes`.
+2. Select **Install** for **Irodori TTS for ComfyUI**, published by `hybskgks28275`. Manager also installs the dependencies.
+3. Once installation finishes, restart ComfyUI and reload the browser.
 
-```sh
-cd custom_nodes
-git clone https://github.com/hybskgks28275/ComfyUI-IrodoriTTS.git
-cd ComfyUI-IrodoriTTS
-```
+### Install with git clone
 
-If you use a ZIP archive, extract it so that `__init__.py` and `requirements.txt` are directly under `ComfyUI/custom_nodes/ComfyUI-IrodoriTTS/`.
+1. From the ComfyUI directory containing `main.py`, run:
 
-Install the dependencies with **the same Python environment that runs ComfyUI**. Activate its virtual environment first if you use one.
+   ```sh
+   git clone https://github.com/hybskgks28275/ComfyUI-IrodoriTTS.git custom_nodes/ComfyUI-IrodoriTTS
+   ```
 
-```sh
-python -m pip install -r requirements.txt
-# For official quantized checkpoints
-python -m pip install -r requirements-quantized.txt
-# For LoRA adapters
-python -m pip install -r requirements-lora.txt
-```
+2. Install the dependencies with the Python environment that runs ComfyUI. The same `requirements.txt` covers standard checkpoints, quantized checkpoints, and LoRA adapters.
 
-Speaker Inversion works with the base dependencies. On ComfyUI Windows Portable, run the following from the portable root, where the `python_embeded/` and `ComfyUI/` directories are located:
+   **Virtual environment** — Activate the ComfyUI environment and run this command from the ComfyUI directory:
 
-```powershell
-./python_embeded/python.exe -m pip install -r ./ComfyUI/custom_nodes/ComfyUI-IrodoriTTS/requirements.txt
-# For official quantized checkpoints
-./python_embeded/python.exe -m pip install -r ./ComfyUI/custom_nodes/ComfyUI-IrodoriTTS/requirements-quantized.txt
-# For LoRA adapters
-./python_embeded/python.exe -m pip install -r ./ComfyUI/custom_nodes/ComfyUI-IrodoriTTS/requirements-lora.txt
-```
+   ```sh
+   python -m pip install -r custom_nodes/ComfyUI-IrodoriTTS/requirements.txt
+   ```
 
-Restart ComfyUI and reload the browser after installation.
+   **Windows Portable** — Run this command from the portable root containing `python_embeded` and `ComfyUI`:
+
+   ```powershell
+   ./python_embeded/python.exe -m pip install -r ./ComfyUI/custom_nodes/ComfyUI-IrodoriTTS/requirements.txt
+   ```
+
+3. Restart ComfyUI and reload the browser.
 
 ## Usage
 
-Find **Irodori TTS Generate** in the `audio/Irodori TTS` category, or open a workflow from [examples/](examples/). Drag the JSON file onto the ComfyUI canvas or open it with the workflow menu. Every example uses the standard v4.1 Small checkpoint and saves audio with **Irodori TTS Save Audio**.
+Find **Irodori TTS Generate** in the `audio/Irodori TTS` category, or open a workflow from [examples/](examples/). Drag the JSON file onto the ComfyUI canvas or open it with the workflow menu. Every Irodori example uses the standard v4.1 Small checkpoint and saves audio with **Irodori TTS Save Audio**.
 
 | Workflow | Use |
 | --- | --- |
@@ -82,9 +78,18 @@ Find **Irodori TTS Generate** in the `audio/Irodori TTS` category, or open a wor
 3. In a reference mode, connect reference audio. In a speaker mode, select a Speaker Inversion embedding.
 4. Set the output directory, filename prefix, and format in **Irodori TTS Save Audio**, then queue the workflow.
 
-### Emojis
+### English tags for v5 and emojis for v4
 
-**Show emojis** sits below `text` and opens a side panel with 45 labeled emojis. Place the caret or select text before clicking an emoji to insert or replace text. With no caret position, the emoji is appended. Use Ctrl+Z in the text field to undo an insertion. Close the panel with **Hide emojis**, **Close**, or Esc. The panel works in both the classic view and Nodes 2.0.
+Choose a checkpoint in `model_name`. The button directly below Text changes with the model, including quantized variants.
+
+| Selected model | Palette |
+| --- | --- |
+| v5 Small | **Show tags** opens 145 English tags. Expand **Adult tags** for 10 more. The Japanese UI also shows each tag’s Japanese meaning. Both UI languages insert the English tag in square brackets. |
+| v4.1 Small or v4 Large | **Show emojis** opens 45 emojis labeled in the UI language. |
+
+For example, place the cursor before `こんにちは。` and select **whisper** to get `[whisper]こんにちは。`. The English tags are translations of the Japanese Drama-3-Japanese list. [Original tag list](https://huggingface.co/Aratako/Drama-3-Japanese/blob/e3762febfc794eaa1d08ee9931215365f92968a8/TAG_LIST.md)
+
+The palette starts closed and opens to the right of the node. Choosing an entry replaces selected text, inserts at the cursor, or appends if no cursor position was set. You can insert several entries in succession. Press Ctrl+Z in Text to undo. Click the toggle again, click **Close**, or press Esc to dismiss the panel. This works in classic view and Nodes 2.0.
 
 ### Reference audio
 
@@ -136,6 +141,16 @@ ComfyUI/models/irodori_tts/
 
 Match each asset to the base checkpoint used to train it. LoRA runs without merging weights and can be applied to standard and official quantized checkpoints. Changes to the adapter, its strength, or its files reload the model. Speaker embeddings are read for each generation, so switching embeddings reuses the loaded model.
 
+### Using v5 Small
+
+Select `Irodori-TTS-v5-Small-Quantized/<variant>` for quantized inference. Only the selected weights and the shared tokenizer are fetched. Use a compatible Ampere or newer CUDA GPU for INT8/INT4, or Ada or newer for FP8.
+
+Select `Irodori-TTS-v5-Small` in Generate. The checkpoint and tokenizer download to `models/irodori_tts/Irodori-TTS-v5-Small/`. Write inline tags such as `[soft breathy giggle]` or `<whisper>Hello.</whisper>` in the text. Click **Show tags** below Text to open the side palette and insert an English `[tag]` at the cursor. Selecting a v4 model switches the palette to emojis.
+
+In `text_caption` mode, use `caption` for the voice and `style_caption` for delivery. A reference or speaker embedding supplies the voice in speaker-conditioned modes. Use `style_caption` for delivery, or the existing `caption` field in combined modes. Adjust `cfg_style` for delivery and `cfg_tag` for inline tags.
+
+To continue a recording, connect it to `continuation_audio`, enter its transcript in `original_text`, and put the new speech in Text. Turn off split generation for continuation. [Official model card](https://huggingface.co/Aratako/Irodori-TTS-v5-Small)
+
 ## Generation settings
 
 | Input | Default and behavior |
@@ -145,7 +160,7 @@ Match each asset to the base checkpoint used to train it. LoRA runs without merg
 | `cfg_text` | 3.0. Text guidance strength. |
 | `cfg_reference` | 5.0. Reference audio or Speaker Inversion guidance strength. |
 | `cfg_caption` | 3.0. Caption guidance strength. |
-| `seconds` | 0 for automatic duration. Set a positive value for a fixed duration of up to 30 seconds. |
+| `seconds` | 0 for automatic duration. Set a positive value for a fixed duration of up to 60 seconds with v5 or 30 seconds with v4. |
 | `duration_scale` | 1.0. Scales the predicted duration when `seconds=0`. |
 | `device` | `auto`. Uses CUDA when available, otherwise CPU. |
 | `precision` | `fp32` for standard checkpoints. `bf16` requires a compatible CUDA GPU. |
@@ -206,7 +221,7 @@ ComfyUI/models/irodori_tts/
 
 The node downloads the selected checkpoint and its tokenizer from pinned revisions and reuses the shared codec. The initial Small and codec download is about 3.5 GB. Quantized weights are about 813–906 MiB for Small and 2,818–3,665 MiB for Large. Variants of the same model share a tokenizer.
 
-Set `allow_download=false` to require local model files. Reference clips are processed as temporary WAV files on the local machine and removed after processing. SilentCipher watermarking is optional. When SilentCipher is installed, the runtime can download its model on first use.
+Set `allow_download=false` to require local model files. Reference clips are processed as temporary WAV files on the local machine and removed after processing. SilentCipher watermarking is optional. When SilentCipher is installed, the runtime downloads missing files to `ComfyUI/models/irodori_tts/SilentCipher/` on first use.
 
 ### Edit the model list
 

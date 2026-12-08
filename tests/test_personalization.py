@@ -56,7 +56,7 @@ class PeftTests(unittest.TestCase):
         try:
             from peft import LoraConfig, get_peft_model
         except ImportError:
-            self.skipTest("Install requirements-lora.txt for PEFT integration tests")
+            self.skipTest("Install requirements.txt for PEFT integration tests")
         from test_dynamic_vram import dynamic
         with tempfile.TemporaryDirectory() as tmp:
             trained = get_peft_model(TinyModel(), LoraConfig(r=2, lora_alpha=4, target_modules=["proj"]))

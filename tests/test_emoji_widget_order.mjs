@@ -20,6 +20,7 @@ test('all legacy samples restore and serialize in canonical order',()=>{
     for(const file of readdirSync(new URL('../examples/',import.meta.url)).filter(f=>f.endsWith('.json'))) {
         const data=JSON.parse(readFileSync(new URL(`../examples/${file}`,import.meta.url),'utf8'));
         const info=data.nodes.find(n=>n.type==='IrodoriTTSGenerate');
+        if (!info) continue; // Other generators have their own widget schemas.
         const n=node(); n.configure(info);
         assert.deepEqual(n.serializeFromStoreState().widgets_values.slice(0,info.widgets_values.length),info.widgets_values,file);
         assert.deepEqual(n.widgets.slice(0,5).map(w=>w.name),['mode','text','irodori_emoji_palette','model_name','seed']);

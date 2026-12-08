@@ -134,6 +134,21 @@
         "name": "Maximum characters per section",
         "tooltip": "Prefer punctuation and line breaks when splitting."
       },
+      "style_caption": {
+        "name": "Style caption (v5)"
+      },
+      "cfg_style": {
+        "name": "Style guidance (v5)"
+      },
+      "cfg_tag": {
+        "name": "Tag guidance (v5)"
+      },
+      "continuation_audio": {
+        "name": "Preceding audio (v5)"
+      },
+      "original_text": {
+        "name": "Preceding transcript (v5)"
+      },
       "pause_ms": {
         "name": "Pause between sections (ms)",
         "tooltip": "Silence inserted only between sections."

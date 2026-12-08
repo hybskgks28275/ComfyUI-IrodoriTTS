@@ -2,7 +2,7 @@
 
 **日本語** | [English](README.en.md)
 
-Irodori-TTS-v4.1-SmallとIrodori-TTS-v4-Large、および両モデルの公式量子化版に対応するComfyUIカスタムノードです。
+Irodori-TTS-v5-Small、v4.1-Small、v4-Large、および各モデルの公式量子化版に対応するComfyUIカスタムノードです。
 ComfyUI V3 API（`ComfyExtension` / `io.ComfyNode` / `define_schema`）形式で実装しています。
 
 | mode | 入力 |
@@ -19,7 +19,7 @@ ComfyUI V3 API（`ComfyExtension` / `io.ComfyNode` / `define_schema`）形式で
 
 ## 表示言語
 
-標準表示は英語です。ComfyUIの設定 → Locale → Languageで「日本語」を選ぶと、ノード名、項目名、説明、絵文字パネル、参照音声の選択・並べ替え、メモリ解放ボタンと状態表示が日本語になります。その他の言語は英語へフォールバックします。言語変更は表示中の独自パネルにも反映します。
+標準表示は英語です。ComfyUIの設定 → Locale → Languageで「日本語」を選ぶと、ノード名、項目名、説明、タグ・絵文字パネル、参照音声の選択・並べ替え、メモリ解放ボタンと状態表示が日本語になります。その他の言語は英語へフォールバックします。言語変更は表示中の独自パネルにも反映します。
 
 読み上げテキスト、キャプション、モデル名、ファイル名、ワークフローの入力キーは変更しません。Python側のエラー文は英語です。標準HTML音声プレーヤー内部の再生・音量などの操作名はブラウザー側の言語設定に従います。
 
@@ -35,58 +35,41 @@ ComfyUI V3 API（`ComfyExtension` / `io.ComfyNode` / `define_schema`）形式で
 - GPUで生成する場合はCUDA対応のPyTorchとNVIDIA GPU。通常版はCPUでも実行できますが、生成に時間がかかります。
 - 量子化版を使用する場合は、後述する量子化方式ごとのGPU要件を満たす環境
 
-以下の`ComfyUI/`は、`main.py`と`custom_nodes/`があるComfyUI本体のディレクトリを指します。実際のインストール先に読み替えてください。
+### ComfyUI-Managerでインストール
 
-### カスタムノードと依存パッケージの配置
+1. ComfyUIの **Manager** を開き、カスタムノードの一覧で `irodori-tts-nodes` を検索します。
+2. **Irodori TTS for ComfyUI**（公開者 `hybskgks28275`）の **Install** を選択します。Managerが依存パッケージもインストールします。
+3. インストールが完了したらComfyUIを再起動し、ブラウザーを再読み込みします。
 
-1. ComfyUI本体のディレクトリから以下を実行し、`custom_nodes/`へリポジトリを取得します。
+### git cloneでインストール
+
+1. ComfyUI本体（`main.py` があるディレクトリ）から次を実行します。
 
    ```sh
-   cd custom_nodes
-   git clone https://github.com/hybskgks28275/ComfyUI-IrodoriTTS.git
-   cd ComfyUI-IrodoriTTS
+   git clone https://github.com/hybskgks28275/ComfyUI-IrodoriTTS.git custom_nodes/ComfyUI-IrodoriTTS
    ```
 
-   ダウンロードしたZIPを展開する場合は、`ComfyUI/custom_nodes/ComfyUI-IrodoriTTS/`直下に`__init__.py`と`requirements.txt`がある構成にしてください。
+2. ComfyUIが使用するPython環境で依存パッケージをインストールします。通常版・量子化モデル・LoRAの依存関係はすべて `requirements.txt` に含まれます。
 
-2. **ComfyUIが使用しているPython環境** で、カスタムノードのディレクトリから以下を実行します。venvを使用している場合は、その環境を有効にしてから実行してください。
+   **venvの場合**、ComfyUIの仮想環境を有効にし、ComfyUI本体のディレクトリから実行します。
 
-```sh
-python -m pip install -r requirements.txt
-```
+   ```sh
+   python -m pip install -r custom_nodes/ComfyUI-IrodoriTTS/requirements.txt
+   ```
 
-公式量子化モデルも使用する場合は、追加で以下を実行します。
+   **Windowsポータブル版の場合**、`python_embeded` と `ComfyUI` があるディレクトリから実行します。
 
-```sh
-python -m pip install -r requirements-quantized.txt
-```
+   ```powershell
+   ./python_embeded/python.exe -m pip install -r ./ComfyUI/custom_nodes/ComfyUI-IrodoriTTS/requirements.txt
+   ```
 
-LoRAを使用する場合は、追加で以下を実行します。Speaker Inversionだけを使用する場合は不要です。
-
-```sh
-python -m pip install -r requirements-lora.txt
-```
-
-Windowsポータブル版では、ポータブル版のルート（`python_embeded/`と`ComfyUI/`があるディレクトリ）から同梱Pythonを指定できます。
-
-```powershell
-./python_embeded/python.exe -m pip install -r ./ComfyUI/custom_nodes/ComfyUI-IrodoriTTS/requirements.txt
-# 量子化モデルを使用する場合のみ
-./python_embeded/python.exe -m pip install -r ./ComfyUI/custom_nodes/ComfyUI-IrodoriTTS/requirements-quantized.txt
-# LoRAを使用する場合のみ
-./python_embeded/python.exe -m pip install -r ./ComfyUI/custom_nodes/ComfyUI-IrodoriTTS/requirements-lora.txt
-```
-
-インストール後はComfyUIを再起動し、ブラウザーを再読み込みしてください。
+3. ComfyUIを再起動し、ブラウザーを再読み込みします。
 
 ## 使用方法
 
 サンプルワークフローは、このリポジトリの`examples/`にあります。使用したいJSONファイルをComfyUIの画面へドラッグ＆ドロップするか、ワークフローを開く機能で読み込んでください。
-すべてのサンプルは通常版`Irodori-TTS-v4.1-Small`を使用し、生成音声を`Irodori TTS Save Audio`で保存・試聴します。
+Irodori TTSのサンプルは通常版`Irodori-TTS-v4.1-Small`を使用し、生成音声を`Irodori TTS Save Audio`で保存・試聴します。
 以下の説明では入力キーを使用し、ボタン名は英語表示と日本語表示を併記します。
-Generateノードでは`text` → **Show emojis（絵文字を表示）** → `model_name`の順に配置しています。 **Show emojis（絵文字を表示）** を押すと、ノードの右側に別パネルが開き、45種類の絵文字を表示言語に応じたラベル付きで選択できます。ノードのサイズは変わりません。初期状態では一覧を非表示にしています。
-`text`欄で挿入位置をクリックしてから絵文字ボタンを押すと、その位置へ挿入します。選択中の文字がある場合は置換し、位置を指定していない場合は末尾へ追加します。連続入力と、text欄のCtrl+Zによる取り消しにも対応します。
-**Hide emojis（絵文字を隠す）** 、パネルの **Close（閉じる）** 、またはEscキーで一覧を閉じられます。パネルはノードの移動・ズームに追従し、画面端では画面内へ位置を調整します。クラシック表示／Nodes 2.0の両方に対応しています。
 
 | ワークフロー | 用途 |
 | --- | --- |
@@ -96,6 +79,19 @@ Generateノードでは`text` → **Show emojis（絵文字を表示）** → `m
 | `03_text_caption_reference.json` | テキスト＋キャプション＋参照音声（1件／複数件） |
 | `07_text_speaker.json` | テキスト＋Speaker Inversion（埋め込みファイルを選択） |
 | `08_text_caption_speaker.json` | テキスト＋キャプション＋Speaker Inversion（埋め込みファイルを選択） |
+
+### v5の英語タグとv4の絵文字
+
+Generateノードの `model_name` を選ぶと、本文直下のボタンが切り替わります。通常版と量子化版で操作は共通です。
+
+| 選択したモデル | パレットの使い方 |
+| --- | --- |
+| v5 Small | **Show tags（タグを表示）** で英語タグを選べます。通常タグ145件に加え、**Adult tags（成人向けタグ）** を展開すると10件を追加表示します。日本語UIでは各タグに日本語の意味を併記し、本文には英語だけを角括弧付きで挿入します。 |
+| v4.1 Small・v4 Large | **Show emojis（絵文字を表示）** で、表示言語のラベルが付いた45種類の絵文字を選べます。 |
+
+例えば、v5で「こんにちは。」の先頭にカーソルを置き、**whisper（囁き）** を選ぶと、本文は `[whisper]こんにちは。` になります。英語タグはDrama-3-Japaneseの日本語一覧を英訳したものです。[元のタグ一覧](https://huggingface.co/Aratako/Drama-3-Japanese/blob/e3762febfc794eaa1d08ee9931215365f92968a8/TAG_LIST.md)
+
+パレットは初期状態では閉じており、ボタンを押すとノードの右側に開きます。選択範囲があれば置き換え、カーソル位置を指定していなければ末尾に追加します。続けて挿入でき、本文欄で Ctrl+Z を押すと取り消せます。閉じるには本文直下のボタンをもう一度押すか、**Close（閉じる）** または Esc を使います。クラシック表示とNodes 2.0の両方で使用できます。
 
 `04_multi_reference.json`／`05_multi_caption_reference.json`は複数参照音声用の例です。02／03と同じ統一入力を使います。
 
@@ -123,7 +119,7 @@ Nodes 2.0では **Select reference audio (multiple files allowed)（参照音声
 選択済みファイルが削除された場合はエラーで通知し、別のファイルに自動置換しません。
 
 ノード検索名は **Irodori TTS Generate** 、カテゴリは`audio/Irodori TTS`です。
-`model_name`で`Irodori-TTS-v4.1-Small`／`Irodori-TTS-v4-Large`または各量子化版を選択します。
+`model_name`で`Irodori-TTS-v5-Small`／`Irodori-TTS-v4.1-Small`／`Irodori-TTS-v4-Large`または各量子化版を選択します。
 既定のモデルは`Irodori-TTS-v4.1-Small`です。どちらのモデルも6つの生成モードに対応します。
 Largeはモデルファイル約13.2 GB、BF16の重みだけで約6.1 GiBを使用します。
 
@@ -177,6 +173,16 @@ LoRAはすべてのモードで`lora_adapter`から1つ選択でき、Speaker In
 
 LoRAは重みにマージせずに適用するため、通常版と公式量子化版の両方で使用できます。Dynamic VRAMではLoRAを含む重みを管理します。LoRAの選択・強度・ファイル更新時はモデルを再ロードし、同じ設定では保持したモデルを再利用します。Speaker Inversionは生成ごとに読み込むため、埋め込みの切り替えでベースモデルを再ロードしません。どちらもメモリ解放ボタンと生成後のアンロードに対応します。
 
+### v5 Smallを使う
+
+量子化版は `model_name` で `Irodori-TTS-v5-Small-Quantized/形式` を選びます。選択した形式の重みと共通トークナイザーを取得します。INT8・INT4はAmpere世代以降、FP8はAda世代以降の対応CUDA GPUで使用できます。
+
+Generateの `model_name` で `Irodori-TTS-v5-Small` を選んでください。初回は通常版の重みとトークナイザーを `models/irodori_tts/Irodori-TTS-v5-Small/` に取得します。本文に `[soft breathy giggle]` や `<whisper>こんにちは。</whisper>` と書くと、その箇所の発声を指定できます。本文直下の「タグを表示」で右側のパレットを開けます。タグを選ぶと英語の `[tag]` がカーソル位置に挿入されます。v4では同じボタンが絵文字パレットに切り替わります。
+
+`text_caption` の `caption` で声質、`style_caption` で話し方を指定します。参照音声・話者埋め込みを使うモードではそちらが声質を決めます。話し方は `style_caption` に入力してください。キャプション併用モードでは従来の `caption` 欄も話し方に使用できます。 `cfg_style` は話し方、`cfg_tag` は本文のタグの強さです。
+
+録音の続きを生成するには、`continuation_audio` に直前の音声、`original_text` にその書き起こし、本文に新しく読み上げる部分を入力します。この機能を使う場合は長文分割をオフにしてください。[公式モデルカード](https://huggingface.co/Aratako/Irodori-TTS-v5-Small)
+
 ## 主な設定
 
 | 設定 | 初期値／動作 |
@@ -186,7 +192,7 @@ LoRAは重みにマージせずに適用するため、通常版と公式量子�
 | `cfg_text` | 3.0。読み上げテキストの誘導強度 |
 | `cfg_reference` | 5.0。参照音声の誘導強度 |
 | `cfg_caption` | 3.0。captionの誘導強度 |
-| `seconds` | 0で自動予測。正の値で生成する秒数を指定（UI上限30秒） |
+| `seconds` | 0で自動予測。正の値で生成する秒数を指定（v5は最大60秒、v4系は最大30秒） |
 | `duration_scale` | 1.0。自動予測の長さを倍率調整。seconds指定時は使われません |
 | `device` | autoでCUDAを優先、CUDAがなければCPU |
 | `precision` | fp32。bf16も選択可能（対応CUDA GPUのみ。量子化ではありません） |
@@ -286,7 +292,7 @@ ComfyUI/models/irodori_tts/
 参照音声はローカルの一時WAVとして処理後に削除します。外部へ送信しません。
 
 SilentCipherは必須依存に含めていません。未導入時は公式ランタイムが警告を出し、透かしなしで生成します。
-別途導入済みの環境では公式ランタイムがSilentCipherを利用し、そのモデルを初回取得する場合があります。
+別途導入済みの環境では公式ランタイムがSilentCipherを利用し、必要なファイルを初回に `ComfyUI/models/irodori_tts/SilentCipher/` に取得します。
 
 ## 検証
 
@@ -323,7 +329,7 @@ Speaker Inversion・LoRAの構造的な動作確認には、次を実行でき�
 python tests/smoke_personalization.py --comfy-root "<ComfyUI本体のパス>" --output-dir ./work/personalization
 ```
 
-このテストは合成した話者埋め込みとLoRAを出力先フォルダー内に作成し、生成・キャッシュ再利用・重み退避後の再生成・解放を確認します。学習済み話者の声質再現を評価するものではありません。対応するCUDA環境と`requirements-lora.txt`の依存パッケージが必要です。
+このテストは合成した話者埋め込みとLoRAを出力先フォルダー内に作成し、生成・キャッシュ再利用・重み退避後の再生成・解放を確認します。学習済み話者の声質再現を評価するものではありません。対応するCUDA環境と`requirements.txt`の依存パッケージが必要です。
 
 ## 出典・ライセンス
 
