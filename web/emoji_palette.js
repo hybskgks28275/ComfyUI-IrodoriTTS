@@ -1,6 +1,7 @@
 import { t, watchLocale } from "./i18n.js";
 import { app } from "../../scripts/app.js";
 import { TAGS, ADULT_TAGS } from "./v5_tags.js";
+import { attachTagSearch } from "./tag_search.js";
 import { EMOJIS } from "./emoji_data.js";
 
 
@@ -69,6 +70,15 @@ app.registerExtension({
                 if (event.target === textarea()) composing = event.type === "compositionstart";
             };
             const controller = new AbortController();
+            const closeSearch = attachTagSearch(textarea,
+                () => usesTags() && !app.canvas?.read_only && !textWidget.disabled,
+                value => {
+                    if (textWidget.value !== value) {
+                        textWidget.value = value;
+                        textWidget.callback?.(value);
+                    }
+                    this.setDirtyCanvas(true, true);
+                }, controller.signal);
             for (const type of ["selectionchange", "select", "input", "keyup", "pointerup", "focusout"])
                 document.addEventListener(type, remember, { capture: true, signal: controller.signal });
             for (const type of ["compositionstart", "compositionend"])
@@ -199,6 +209,7 @@ app.registerExtension({
             const refresh = (force = false) => {
                 const tags = usesTags();
                 if (!force && renderedTags === tags) return;
+                if (!tags) closeSearch();
                 renderedTags = tags;
                 toggle.textContent = open ? hideLabel() : showLabel();
                 body.setAttribute("aria-label", panelTitle());

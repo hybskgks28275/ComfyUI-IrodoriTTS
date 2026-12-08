@@ -80,14 +80,16 @@ Find **Irodori TTS Generate** in the `audio/Irodori TTS` category, or open a wor
 
 ### English tags for v5 and emojis for v4
 
+In the v5 Text field, type `[` to search 17,425 tags from the bundled Irodori-TTS `tags.csv`. Each result shows the English tag alongside its Japanese meaning. Choosing a result inserts only the bracketed English tag. Type part of an English tag, for example `[whisp`. Click a suggestion or select it with the arrow keys and press Enter or Tab to insert the complete bracketed tag. Esc dismisses suggestions. Search works offline. [Irodori-TTS search catalog](https://github.com/Aratako/Irodori-TTS/blob/2cb61fbec0594815809cb59ed01487b1c7157060/docs/tags.csv)
+
 Choose a checkpoint in `model_name`. The button directly below Text changes with the model, including quantized variants.
 
 | Selected model | Palette |
 | --- | --- |
-| v5 Small | **Show tags** opens 145 English tags. Expand **Adult tags** for 10 more. The Japanese UI also shows each tag’s Japanese meaning. Both UI languages insert the English tag in square brackets. |
+| v5 Small | **Show tags** opens a palette of **155 tags translated from the Japanese Drama-3-Japanese tag list**. It shows 145 entries by default. Expand **Adult tags** for the remaining 10. The Japanese UI also shows each tag’s Japanese meaning. Both UI languages insert the English tag in square brackets. [Drama-3-Japanese tag list](https://huggingface.co/Aratako/Drama-3-Japanese/blob/e3762febfc794eaa1d08ee9931215365f92968a8/TAG_LIST.md) |
 | v4.1 Small or v4 Large | **Show emojis** opens 45 emojis labeled in the UI language. |
 
-For example, place the cursor before `こんにちは。` and select **whisper** to get `[whisper]こんにちは。`. The English tags are translations of the Japanese Drama-3-Japanese list. [Original tag list](https://huggingface.co/Aratako/Drama-3-Japanese/blob/e3762febfc794eaa1d08ee9931215365f92968a8/TAG_LIST.md)
+For example, place the cursor before `こんにちは。` and select **whisper** to get `[whisper]こんにちは。`.
 
 The palette starts closed and opens to the right of the node. Choosing an entry replaces selected text, inserts at the cursor, or appends if no cursor position was set. You can insert several entries in succession. Press Ctrl+Z in Text to undo. Click the toggle again, click **Close**, or press Esc to dismiss the panel. This works in classic view and Nodes 2.0.
 
@@ -304,6 +306,7 @@ The smoke tests need local weights and sufficient memory. To smoke test Speaker 
 This custom node is available under the [MIT license](LICENSE). The bundled code and local modifications are documented in [THIRD_PARTY.md](THIRD_PARTY.md). The checkpoints and dependencies have separate terms.
 
 - [Official Irodori-TTS inference code](https://github.com/Aratako/Irodori-TTS)
+- Both the original Irodori-TTS v5 Small checkpoint and its official quantized variants list the MIT license. See the model cards for their conditions of use. [Original checkpoint](https://huggingface.co/Aratako/Irodori-TTS-v5-Small) · [Official quantized variants](https://huggingface.co/Aratako/Irodori-TTS-v5-Small-Quantized)
 - [Irodori-TTS v4.1 Small](https://huggingface.co/Aratako/Irodori-TTS-v4.1-Small) and [official quantized variants](https://huggingface.co/Aratako/Irodori-TTS-v4.1-Small-Quantized)
 - [Irodori-TTS v4 Large](https://huggingface.co/Aratako/Irodori-TTS-v4-Large) and [official quantized variants](https://huggingface.co/Aratako/Irodori-TTS-v4-Large-Quantized) (Gemma terms)
 - [Semantic DACVAE audio codec](https://huggingface.co/Aratako/Semantic-DACVAE-Japanese-32dim)

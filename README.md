@@ -82,14 +82,16 @@ Irodori TTSのサンプルは通常版`Irodori-TTS-v4.1-Small`を使用し、生
 
 ### v5の英語タグとv4の絵文字
 
+v5の本文で半角の `[` を入力すると、Irodori-TTS公式の `tags.csv` に収録された17,425件からタグを検索できます。例えば `[whisp` と入力すると候補が絞り込まれます。候補には英語タグと日本語訳が並び、確定すると英語タグだけが本文に入ります。クリック、または ↑ / ↓ で選んで Enter / Tab で確定すると、閉じ括弧まで挿入します。Esc で候補を閉じます。CSVは同梱しているため、オフラインでも検索できます。[Irodori-TTSの検索用CSV](https://github.com/Aratako/Irodori-TTS/blob/2cb61fbec0594815809cb59ed01487b1c7157060/docs/tags.csv)
+
 Generateノードの `model_name` を選ぶと、本文直下のボタンが切り替わります。通常版と量子化版で操作は共通です。
 
 | 選択したモデル | パレットの使い方 |
 | --- | --- |
-| v5 Small | **Show tags（タグを表示）** で英語タグを選べます。通常タグ145件に加え、**Adult tags（成人向けタグ）** を展開すると10件を追加表示します。日本語UIでは各タグに日本語の意味を併記し、本文には英語だけを角括弧付きで挿入します。 |
+| v5 Small | **Show tags（タグを表示）** で開くパレットには、**Drama-3-Japaneseの日本語タグを英訳した155件**を収録しています。通常タグ145件に加え、**Adult tags（成人向けタグ）** を展開すると10件を追加表示します。日本語UIでは各タグに日本語の意味を併記し、本文には英語だけを角括弧付きで挿入します。[Drama-3-Japaneseのタグ一覧](https://huggingface.co/Aratako/Drama-3-Japanese/blob/e3762febfc794eaa1d08ee9931215365f92968a8/TAG_LIST.md) |
 | v4.1 Small・v4 Large | **Show emojis（絵文字を表示）** で、表示言語のラベルが付いた45種類の絵文字を選べます。 |
 
-例えば、v5で「こんにちは。」の先頭にカーソルを置き、**whisper（囁き）** を選ぶと、本文は `[whisper]こんにちは。` になります。英語タグはDrama-3-Japaneseの日本語一覧を英訳したものです。[元のタグ一覧](https://huggingface.co/Aratako/Drama-3-Japanese/blob/e3762febfc794eaa1d08ee9931215365f92968a8/TAG_LIST.md)
+例えば、v5で「こんにちは。」の先頭にカーソルを置き、**whisper（囁き）** を選ぶと、本文は `[whisper]こんにちは。` になります。
 
 パレットは初期状態では閉じており、ボタンを押すとノードの右側に開きます。選択範囲があれば置き換え、カーソル位置を指定していなければ末尾に追加します。続けて挿入でき、本文欄で Ctrl+Z を押すと取り消せます。閉じるには本文直下のボタンをもう一度押すか、**Close（閉じる）** または Esc を使います。クラシック表示とNodes 2.0の両方で使用できます。
 
@@ -333,6 +335,7 @@ python tests/smoke_personalization.py --comfy-root "<ComfyUI本体のパス>" --
 
 ## 出典・ライセンス
 
+- Irodori-TTS v5 Smallの通常版と公式量子化版は、いずれもモデルカードでMITライセンスと表示されています。利用条件も各カードに記載されています。[通常版](https://huggingface.co/Aratako/Irodori-TTS-v5-Small)・[公式量子化版](https://huggingface.co/Aratako/Irodori-TTS-v5-Small-Quantized)
 - [公式モデル](https://huggingface.co/Aratako/Irodori-TTS-v4.1-Small)
 - [Large公式モデル](https://huggingface.co/Aratako/Irodori-TTS-v4-Large)（モデルライセンス：Gemma）
 - [Small公式量子化モデル](https://huggingface.co/Aratako/Irodori-TTS-v4.1-Small-Quantized)（MIT）
