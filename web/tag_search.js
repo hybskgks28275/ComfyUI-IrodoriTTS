@@ -1,5 +1,21 @@
 import { t } from "./i18n.js";
 
+const scopedTags = [
+    ["whisper", "ささやき声で話す"],
+    ["emphasis", "語や短いフレーズを強調する"],
+    ["soft", "柔らかく静かな声で話す"],
+    ["fast", "速く話す"],
+    ["slow", "ゆっくり、引き伸ばして話す"],
+    ["stress", "単語に強いアクセントを置く"],
+    ["forceful", "力強く、声を張って話す"],
+].map(([tag, japanese]) => ({ tag, japanese, key: tag }));
+
+function tagToken(kind, tag) {
+    if (kind === "open") return "<" + tag + ">";
+    if (kind === "close") return "</" + tag + ">";
+    return "[" + tag + "]";
+}
+
 let catalog;
 function loadTags() {
     async function resource(name) {
@@ -28,11 +44,22 @@ function loadTags() {
 function context(area) {
     const caret = area.selectionStart;
     if (caret !== area.selectionEnd) return;
-    const match = /\[([^\[\]\n\r]*)$/u.exec(area.value.slice(0, caret));
+    const before = area.value.slice(0, caret);
+    const after = area.value.slice(caret);
+    const scope = /<(\/?)([a-z]*)$/i.exec(before);
+    if (scope) {
+        const suffix = /^[a-z]*>/i.exec(after);
+        return {
+            kind: scope[1] ? "close" : "open",
+            start: scope.index, end: caret + (suffix?.[0].length ?? 0),
+            query: scope[2].toLowerCase(), hasDelimiter: Boolean(suffix),
+        };
+    }
+    const match = /\[([^\[\]\n\r]*)$/u.exec(before);
     if (!match) return;
     // Replace the full tag if editing inside an existing pair of brackets.
-    const tail = /^[^\[\]\r\n]*\]/u.exec(area.value.slice(caret));
-    return { start: match.index, end: caret + (tail?.[0].length ?? 0), query: match[1].trim().toLowerCase() };
+    const tail = /^[^\[\]\r\n]*\]/u.exec(after);
+    return { kind: "inline", start: match.index, end: caret + (tail?.[0].length ?? 0), query: match[1].trim().toLowerCase() };
 }
 
 function search(tags, query) {
@@ -79,12 +106,17 @@ export function attachTagSearch(textarea, enabled, commit, signal) {
         const part = context(area);
         close();
         if (!enabled() || !part || area !== document.activeElement || area.readOnly || area.disabled) return;
-        const token = "[" + tag + "]";
+        const opening = tagToken(part.kind, tag);
+        const closing = tagToken("close", tag);
+        const addClosing = part.kind === "open" && !part.hasDelimiter && !area.value.startsWith(closing, part.end);
+        const token = addClosing ? opening + closing : opening;
         area.setSelectionRange(part.start, part.end);
         if (!document.execCommand("insertText", false, token)) {
             area.setRangeText(token, part.start, part.end, "end");
             area.dispatchEvent(new Event("input", { bubbles: true }));
         }
+        const cursor = part.start + opening.length;
+        area.setSelectionRange(cursor, cursor);
         commit(area.value);
         close();
     }
@@ -93,7 +125,7 @@ export function attachTagSearch(textarea, enabled, commit, signal) {
         const part = context(area);
         if (!enabled() || !part || composing || area.readOnly || area.disabled) return close();
         try {
-            const tags = await loadTags();
+            const tags = part.kind === "inline" ? await loadTags() : scopedTags;
             if (version !== request || document.activeElement !== area || !enabled()) return;
             choices = search(tags, part.query);
             active = 0;
@@ -105,7 +137,7 @@ export function attachTagSearch(textarea, enabled, commit, signal) {
                 entry.style.cssText = "display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0.75em;align-items:baseline;overflow-wrap:anywhere;width:100%;padding:5px;text-align:left;color:inherit;border:0;cursor:pointer;";
                 const english = document.createElement("span");
                 english.lang = "en";
-                english.textContent = "[" + tag + "]";
+                english.textContent = tagToken(part.kind, tag);
                 const translation = document.createElement("span");
                 translation.lang = "ja";
                 translation.textContent = japanese;
@@ -121,13 +153,24 @@ export function attachTagSearch(textarea, enabled, commit, signal) {
             box.textContent = t("Could not load tag suggestions", "タグ候補を読み込めませんでした");
             console.warn("[Irodori TTS]", error);
         }
-        document.body.append(box);
-        place(area);
+        const dialog = area.closest('dialog, [role="dialog"]');
+        (dialog ?? document.body).append(box);
+        if (dialog) {
+            // Anchor inside the editor even when the maximized textarea fills the viewport.
+            const rect = area.getBoundingClientRect();
+            const width = Math.min(530, rect.width, window.innerWidth - 8);
+            Object.assign(box.style, {
+                width: width + "px", boxSizing: "border-box",
+                left: Math.max(4, Math.min(rect.left, window.innerWidth - width - 4)) + "px",
+                top: "auto", bottom: Math.max(4, window.innerHeight - rect.bottom + 4) + "px",
+                maxHeight: Math.min(260, rect.height / 2) + "px",
+            });
+        } else place(area);
         highlight();
     }
     function listen(type, fn) {
         document.addEventListener(type, event => {
-            if (event.target instanceof HTMLTextAreaElement && event.target === textarea()) fn(event);
+            if (event.target instanceof HTMLTextAreaElement && event.target === textarea(event.target)) fn(event);
         }, { capture: true, signal });
     }
     listen("input", e => { if (!e.isComposing) update(e.target); });

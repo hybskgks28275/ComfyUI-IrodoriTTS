@@ -5,6 +5,8 @@ import { attachTagSearch } from "./tag_search.js";
 import { EMOJIS } from "./emoji_data.js";
 
 
+let nextTextEditorId = 0;
+
 app.registerExtension({
     name: "IrodoriTTS.EmojiPalette",
     beforeRegisterNodeDef(nodeType, nodeData) {
@@ -52,8 +54,13 @@ app.registerExtension({
             panel.addEventListener("pointerdown", (e) => e.stopPropagation());
             panel.addEventListener("wheel", (e) => e.stopPropagation());
 
+            // ComfyUI forwards widget options to both the inline and expanded textareas.
+            const editorId = String(++nextTextEditorId);
+            textWidget.options = { ...textWidget.options, "data-irodori-editor": editorId };
             // Nodes 2.0 owns a Vue textarea; classic nodes expose inputEl.
-            const textarea = () => {
+            const textarea = (candidate = document.activeElement) => {
+                if (candidate instanceof HTMLTextAreaElement && candidate.dataset.irodoriEditor === editorId)
+                    return candidate;
                 const host = panel.closest("[data-node-id]");
                 if (host) return [...host.querySelectorAll("textarea")].find(
                     (e) => [...e.labels].some((label) => ["text", "Text", "読み上げテキスト", "本文", textWidget.label].includes(label.textContent.trim())));
