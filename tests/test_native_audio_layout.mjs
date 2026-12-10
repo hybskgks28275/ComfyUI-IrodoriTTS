@@ -36,7 +36,7 @@ test('repairs a clipped Vue host and uses the full logical content width', () =>
     assert.equal(f.host.style.width, '100%');
     assert.equal(f.host.style.minWidth, '0px');
     assert.equal(f.host.style.contain, 'inline-size');
-    assert.equal(f.audio.style.width, '416px');
+    assert.equal(f.audio.style.width, 'min(100%, 420px)');
     f.layout.dispose();
 });
 
@@ -47,12 +47,12 @@ test('recovers after metadata, repeated narrow measurements, and node resizing',
         f.host.clientWidth = 40;
         f.listeners.get('loadedmetadata')();
         f.flush();
-        assert.equal(f.audio.style.width, '416px');
+        assert.equal(f.audio.style.width, 'min(100%, 420px)');
     }
     f.content.clientWidth = 550;
     f.node.size[0] = 574;
     f.widget.options.afterResize();
-    assert.equal(f.audio.style.width, '550px');
+    assert.equal(f.audio.style.width, 'min(100%, 554px)');
     f.layout.dispose();
 });
 
@@ -62,7 +62,7 @@ test('rebinds observers when the element is reparented and ignores graph zoom', 
     f.audio.parentElement = nextHost;
     f.node.size[0] = 524;
     f.layout.refresh();
-    assert.equal(f.audio.style.width, '500px');
+    assert.equal(f.audio.style.width, 'min(100%, 504px)');
     assert.equal(nextHost.style.width, '100%');
     assert.ok(f.observers.some(observer => observer.targets.includes(nextHost)));
     assert.ok(!f.observers.some(observer => observer.targets.includes(f.host)));
@@ -71,7 +71,7 @@ test('rebinds observers when the element is reparented and ignores graph zoom', 
 
 test('classic renderer respects its allocated clipping host', () => {
     const f = fixture(false);
-    assert.equal(f.audio.style.width, '40px');
+    assert.equal(f.audio.style.width, 'min(100%, 420px)');
     assert.equal(f.host.style.width, undefined);
     f.layout.dispose();
 });
@@ -98,21 +98,22 @@ test('stale or oversized host measurements cannot grow beyond the independent no
     for (let i = 0; i < 100; i++) {
         f.content.clientWidth = 900 + i * 10;
         f.layout.refresh();
-        assert.equal(f.audio.style.width, '420px');
+        assert.equal(f.audio.style.width, 'min(100%, 420px)');
         assert.equal(f.audio.style.maxWidth, '100%');
     }
     f.node.size[0] = 240;
     f.content.clientWidth = 216;
     f.layout.refresh();
-    assert.equal(f.audio.style.width, '216px');
+    assert.equal(f.audio.style.width, 'min(100%, 220px)');
     assert.equal(f.audio.style.minWidth, '0px');
     f.layout.dispose();
 });
 
-test('parent padding is excluded instead of increasing the border-box audio width', () => {
-    const f = fixture();
-    f.env.getComputedStyle = () => ({paddingLeft:'12px',paddingRight:'12px'});
+test('a horizontal flex host uses the responsive width instead of a 54px basis', () => {
+    const f = fixture(false);
+    assert.equal(f.audio.style.flex, '0 0 auto');
+    f.node.size[0] = 0;
     f.layout.refresh();
-    assert.equal(f.audio.style.width, '392px');
+    assert.equal(f.audio.style.width, '100%');
     f.layout.dispose();
 });

@@ -5,19 +5,31 @@ import { installNativeAudioLayout } from "./native_audio_layout.js";
 
 app.registerExtension({
     name: "IrodoriTTS.SaveAudioPreview",
+    setup() {
+        const style = document.createElement("style");
+        style.textContent = `
+            .irodori-save-audio-preview::-webkit-media-controls-enclosure,
+            .irodori-save-audio-preview::-webkit-media-controls-panel {
+                box-sizing: border-box;
+                min-width: 0;
+                max-width: 100%;
+            }`;
+        document.head.append(style);
+    },
     beforeRegisterNodeDef(nodeType, nodeData) {
         if (nodeData.name !== "IrodoriTTSSaveAudio") return;
         const created = nodeType.prototype.onNodeCreated;
         nodeType.prototype.onNodeCreated = function () {
             const result = created?.apply(this, arguments);
             const audio = document.createElement("audio");
+            audio.className = "irodori-save-audio-preview";
             audio.controls = true;
             audio.preload = "metadata";
             audio.setAttribute("aria-label", t("Preview saved audio", "保存音声の試聴"));
             // Nodes 2.0 can measure DOM widgets in a shrink-to-fit flex host.
             // A percentage-only wrapper has zero intrinsic content width there.
             // Mount the native element directly; CSS must still let it fit its host.
-            audio.style.cssText = "display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;height:54px;margin:6px 0;flex:0 0 54px;align-self:stretch;";
+            audio.style.cssText = "display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;height:54px;margin:6px 0;flex:0 0 auto;align-self:stretch;";
             audio.addEventListener("pointerdown", (event) => event.stopPropagation());
             audio.addEventListener("keydown", (event) => event.stopPropagation());
             const sourceIdentity = (source) => {
