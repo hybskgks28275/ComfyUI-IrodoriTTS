@@ -7,7 +7,38 @@ app.registerExtension({
     name: "IrodoriTTS.ReferenceAudioSelection",
     setup() {
         const style = document.createElement("style");
-        style.textContent = ".irodori-reference-picker{display:none}[data-node-id] .irodori-reference-picker{display:block}";
+        style.textContent = `
+            .irodori-reference-picker { display: none; }
+            [data-node-id] .irodori-reference-picker { display: block; }
+            [data-node-id] :has(> .irodori-reference-panel) {
+                box-sizing: border-box;
+                width: 100%;
+                min-width: 0;
+                max-width: 100%;
+                min-height: 0;
+                align-self: stretch;
+                contain: inline-size;
+            }
+            .irodori-reference-panel {
+                box-sizing: border-box;
+                width: 100%;
+                min-width: 0;
+                max-width: 100%;
+                height: 100%;
+                min-height: 0;
+                max-height: 260px;
+                overflow: auto;
+                overflow-wrap: anywhere;
+                overscroll-behavior: contain;
+            }
+            .irodori-reference-panel .irodori-reference-picker {
+                box-sizing: border-box;
+                min-width: 0;
+                max-width: 100%;
+            }
+            .irodori-reference-picker input[type="search"] { min-width: 0; }
+            .irodori-reference-picker input[type="checkbox"] { flex: none; }
+        `;
         document.head.appendChild(style);
     },
     async beforeRegisterNodeDef(nodeType, nodeData) {
@@ -17,9 +48,9 @@ app.registerExtension({
             const result = onNodeCreated?.apply(this, arguments);
             const filesWidget = this.widgets.find((widget) => widget.name === "files");
             const referencePanel = document.createElement("div");
-            referencePanel.style.cssText = "box-sizing:border-box;overflow:auto;";
+            referencePanel.className = "irodori-reference-panel";
             const orderPanel = document.createElement("div");
-            orderPanel.style.cssText = "box-sizing:border-box;padding:8px;overflow:auto;color:var(--input-text,#ddd);background:var(--comfy-input-bg,#222);font:13px sans-serif;";
+            orderPanel.style.cssText = "box-sizing:border-box;padding:8px;color:var(--input-text,#ddd);background:var(--comfy-input-bg,#222);font:13px sans-serif;";
             referencePanel.addEventListener("pointerdown", (event) => event.stopPropagation());
             referencePanel.addEventListener("wheel", (event) => event.stopPropagation());
             let lastOrder;
@@ -66,7 +97,7 @@ app.registerExtension({
                     const label = document.createElement("span");
                     label.textContent = `${index + 1}. ${file}`;
                     label.title = file;
-                    label.style.cssText = "flex:1;min-width:0;overflow-wrap:anywhere;";
+                    label.style.cssText = "flex:1 1 0;min-width:0;white-space:normal;overflow-wrap:anywhere;";
                     row.appendChild(label);
                     for (const [offset, symbol, description] of [[-1, "↑", t("Move up", "上へ")], [1, "↓", t("Move down", "下へ")]]) {
                         const button = document.createElement("button");
@@ -75,7 +106,7 @@ app.registerExtension({
                         button.title = description;
                         button.setAttribute("aria-label", `${description}: ${index + 1}. ${file}`);
                         button.disabled = index + offset < 0 || index + offset >= files.length;
-                        button.style.cssText = "flex:none;width:30px;height:28px;cursor:pointer;";
+                        button.style.cssText = "box-sizing:border-box;flex:none;width:30px;height:28px;cursor:pointer;";
                         button.addEventListener("click", () => changeOrder(index, offset));
                         row.appendChild(button);
                     }

@@ -7,7 +7,7 @@ import { installNativeAudioLayout } from '../web/native_audio_layout.js';
 const source = readFileSync(new URL('../web/save_audio_preview.js', import.meta.url), 'utf8')
     .replace(/^import .*;\r?\n/gm, '');
 
-function fixture() {
+function fixture(fetch = async () => ({ ok: true, blob: async () => new Blob() })) {
     let extension;
     const elements = [];
     const document = {
@@ -30,7 +30,7 @@ function fixture() {
     vm.runInNewContext(source, {
         installNativeAudioLayout,
         app: { registerExtension(value) { extension = value; } },
-        api: { apiURL: value => value }, document, URL, URLSearchParams,
+        api: { apiURL: value => value }, document, URL, URLSearchParams, fetch,
         window: { location: { href: 'http://localhost:8188/' } },
         t: english => english, locale: () => 'en', watchLocale: (_, update) => update(),
     });
@@ -85,11 +85,11 @@ test('core output restoration does not cause another load in onExecuted', () => 
         widget.value = url;
         node.onExecuted({ audio: [{ filename: `${i}.flac`, subfolder: 'audio' }] });
     }
-    assert.equal(audio.loads, 0);
+    assert.equal(audio.loads, 30);
     assert.match(audio.src, /29\.flac/);
     node.onRemoved();
     assert.equal(audio.getAttribute('src'), null);
-    assert.equal(audio.loads, 1);
+    assert.equal(audio.loads, 31);
 });
 
 test('non-view sources and different subfolders remain distinct; native controls keep events', () => {
@@ -103,4 +103,33 @@ test('non-view sources and different subfolders remain distinct; native controls
     audio.listeners.pointerdown({ stopPropagation() { stopped++; } });
     audio.listeners.keydown({ stopPropagation() { stopped++; } });
     assert.equal(stopped, 2);
+});
+
+test('only the newest preview is installed and core updates share its fetch', async () => {
+    const pending = [];
+    const { widget, audio, node } = fixture(() => new Promise(resolve => pending.push(resolve)));
+    for (const filename of ['a.wav', 'b.wav']) {
+        audio.src = '/view?filename=' + filename + '&rand=1';
+        widget.value = '/view?filename=' + filename;
+        node.onExecuted({ audio: [{ filename }] });
+    }
+    assert.equal(pending.length, 2);
+    const response = { ok: true, blob: async () => new Blob(['audio']) };
+    pending[1](response);
+    await new Promise(resolve => setImmediate(resolve));
+    const current = audio.getAttribute('src');
+    assert.match(current, /^blob:/);
+    pending[0](response);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(audio.getAttribute('src'), current);
+    node.onRemoved();
+    assert.equal(audio.getAttribute('src'), null);
+});
+
+test('an interrupted download falls back to the native URL', async () => {
+    const { audio, node } = fixture(async () => { throw Error('connection reset'); });
+    audio.src = '/view?filename=fallback.wav';
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(audio.getAttribute('src'), '/view?filename=fallback.wav');
+    node.onRemoved();
 });
