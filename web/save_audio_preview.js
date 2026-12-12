@@ -45,22 +45,58 @@ app.registerExtension({
                 return source;
             };
             let layout;
-            const setSource = (value) => {
+            let requested = "";
+            let previewUrl;
+            let revision = 0;
+            let disposed = false;
+            function clearPreview() {
+                audio.pause();
+                audio.removeAttribute("src");
+                audio.load();
+                if (previewUrl) URL.revokeObjectURL(previewUrl);
+                previewUrl = undefined;
+            }
+            async function setSource(value) {
+                if (disposed) return;
                 layout?.refresh();
                 const source = typeof value === "string" ? value : "";
-                // Core cached-output restoration and onExecuted can both deliver
-                // this file, with different cache-busting query parameters.
-                if (sourceIdentity(source) === sourceIdentity(audio.getAttribute("src") ?? "")) return;
-                audio.pause();
-                if (source) audio.src = source;
-                else audio.removeAttribute("src");
-                audio.load();
-            };
+                const identity = sourceIdentity(source);
+                if (identity === sourceIdentity(requested) && !audio.error) return;
+                requested = source;
+                const current = ++revision;
+                clearPreview();
+                if (!source) return;
+                let playback = source;
+                if (identity !== source) {
+                    // Read the entire saved clip once. Native metadata probes and
+                    // seeking then use a local URL instead of partial HTTP reads.
+                    try {
+                        const response = await fetch(source);
+                        if (!response.ok) throw new Error("HTTP " + response.status);
+                        const blob = await response.blob();
+                        if (current !== revision) return;
+                        previewUrl = URL.createObjectURL(blob);
+                        playback = previewUrl;
+                    } catch (error) {
+                        if (current !== revision) return;
+                        console.warn("[Irodori TTS] Retrying preview via native audio", error);
+                    }
+                }
+                audio.setAttribute("src", playback);
+                layout?.refresh();
+            }
+            // Core assigns element.src before widget.value, including on output
+            // restoration. Route both writes through the same per-player loader.
+            Object.defineProperty(audio, "src", {
+                configurable: true,
+                get: () => requested ? new URL(requested, window.location.href).href : "",
+                set: setSource,
+            });
             // Keep the audioUI name for ComfyUI's cached-output restoration, but
             // use a custom DOM type so Nodes 2.0 preserves native HTML controls.
             const widget = this.addDOMWidget("audioUI", "irodori_native_audio", audio, {
                 serialize: false,
-                getValue: () => audio.getAttribute("src") ?? "",
+                getValue: () => requested,
                 setValue: setSource,
                 getMinHeight: () => 66,
                 getMaxHeight: () => 66,
@@ -85,10 +121,11 @@ app.registerExtension({
             };
             const removed = this.onRemoved;
             this.onRemoved = function () {
+                disposed = true;
+                revision++;
+                requested = "";
                 layout.dispose();
-                audio.pause();
-                audio.removeAttribute("src");
-                audio.load();
+                clearPreview();
                 return removed?.apply(this, arguments);
             };
             watchLocale(this, () => {
