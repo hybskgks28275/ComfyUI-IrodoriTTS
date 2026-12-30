@@ -9,7 +9,7 @@ QUANTIZATION_VARIANTS = (
 )
 
 
-def load_model_config(path: Path = CONFIG_PATH):
+def load_model_config(path: Path = CONFIG_PATH, *, codec_key="codec"):
     """Read the user-editable registry once at ComfyUI startup."""
     import json
     import re
@@ -40,7 +40,7 @@ def load_model_config(path: Path = CONFIG_PATH):
                     or name.endswith((" ", ".")) or re.search(r'[<>:"/\\|?*\x00-\x1f]', name)
                     or re.fullmatch(r"(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", name)):
                 raise ValueError("model_name must be a folder name without path separators.")
-            if name.casefold() in folders or name.casefold() == "semantic-dacvae-japanese-32dim":
+            if name.casefold() in folders or name.casefold() in {"semantic-dacvae-japanese-32dim", "semantic-dacvae-japanese-32dim-fast-decoder"}:
                 raise ValueError(f"Duplicate model folder name: {name}")
             folders.add(name.casefold())
             repo = repo_spec(entry)
@@ -57,7 +57,7 @@ def load_model_config(path: Path = CONFIG_PATH):
         default = config["default_model"]
         if default not in specs:
             raise ValueError("default_model is not in the model list.")
-        codec_repo, codec_revision = repo_spec(config["codec"])
+        codec_repo, codec_revision = repo_spec(config[codec_key])
         return default, specs, codec_repo, codec_revision
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
         raise ValueError(f"Check model configuration {path}: {exc}") from exc
@@ -66,7 +66,7 @@ def load_model_config(path: Path = CONFIG_PATH):
 DEFAULT_MODEL, MODEL_SPECS, CODEC_REPO, CODEC_REVISION = load_model_config()
 
 
-def resolve_models(root: Path, allow_download: bool, model_name: str = DEFAULT_MODEL) -> tuple[Path, Path]:
+def resolve_models(root: Path, allow_download: bool, model_name: str = DEFAULT_MODEL, codec_model: str = "standard") -> tuple[Path, Path]:
     if model_name not in MODEL_SPECS:
         raise ValueError(f"Unsupported model_name: {model_name}")
     repo, revision = MODEL_SPECS[model_name]
@@ -76,7 +76,13 @@ def resolve_models(root: Path, allow_download: bool, model_name: str = DEFAULT_M
     checkpoint = model_dir / checkpoint_name
     tokenizer_files = [model_dir / "tokenizer" / name for name in
                        ("tokenizer.json", "tokenizer_config.json")]
+    codec_repo, codec_revision = CODEC_REPO, CODEC_REVISION
     codec_dir = root / "Semantic-DACVAE-Japanese-32dim"
+    if codec_model == "fast":
+        _, _, codec_repo, codec_revision = load_model_config(codec_key="fast_codec")
+        codec_dir = root / "Semantic-DACVAE-Japanese-32dim-Fast-Decoder"
+    elif codec_model != "standard":
+        raise ValueError(f"Unknown codec: {codec_model}")
     codec = codec_dir / "weights.pth"
     required = [checkpoint, *tokenizer_files, codec]
     missing = [str(path) for path in required if not path.is_file()]
@@ -88,6 +94,6 @@ def resolve_models(root: Path, allow_download: bool, model_name: str = DEFAULT_M
                           allow_patterns=[checkpoint_name, "tokenizer/*"],
                           local_dir=str(model_dir))
     if not codec.is_file():
-        hf_hub_download(CODEC_REPO, "weights.pth", revision=CODEC_REVISION,
+        hf_hub_download(codec_repo, "weights.pth", revision=codec_revision,
                         local_dir=str(codec_dir))
     return checkpoint, codec

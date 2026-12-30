@@ -56,5 +56,9 @@
   "codec": {
     "url": "https://huggingface.co/Aratako/Semantic-DACVAE-Japanese-32dim",
     "revision": "47376ee24834d7a05a48ebabfe3cde29b3c5e214"
+  },
+  "fast_codec": {
+    "url": "https://huggingface.co/Aratako/Semantic-DACVAE-Japanese-32dim-Fast-Decoder",
+    "revision": "07a777cadedefe89c69a542abf3299b9f90e98c0"
   }
 }

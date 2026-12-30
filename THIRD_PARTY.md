@@ -39,9 +39,12 @@ Local modifications:
   no longer indicate the sampler's device. `dynamic_vram.py` supplies ComfyUI
   casting operations and preserves Irodori/T5Gemma2 normalization formulas.
 
-DACVAE is installed separately from
-[facebookresearch/dacvae](https://github.com/facebookresearch/dacvae) commit
-`414c20785fc3a28373073ea8ef7a1316eeeaca6e`. It is not copied into this repository.
+The DACVAE inference code in `src/modules/vendor/dacvae` is adapted from
+[facebookresearch/dacvae](https://github.com/facebookresearch/dacvae/tree/414c20785fc3a28373073ea8ef7a1316eeeaca6e)
+under the [Apache License 2.0](src/modules/vendor/dacvae/LICENSE).
+The bundled subset uses package-relative imports and local package initializers.
+Snake uses torch.compile on CUDA with an eager fallback. Training losses,
+the discriminator and the command-line entry point are omitted.
 
 Pinned model revisions:
 
@@ -73,3 +76,9 @@ The v5 inference modules in `src/modules/vendor/irodori_v5` are adapted from [Ir
 The English v5 palette entries are translations of the Japanese [Drama-3-Japanese tag list](https://huggingface.co/Aratako/Drama-3-Japanese/blob/e3762febfc794eaa1d08ee9931215365f92968a8/TAG_LIST.md). They are free-form prompts for Irodori v5.
 
 The inline tag search uses the upstream [Irodori-TTS tag catalog](https://github.com/Aratako/Irodori-TTS/blob/2cb61fbec0594815809cb59ed01487b1c7157060/docs/tags.csv), bundled as `web/tags.csv` under the upstream MIT license.
+
+The v5 tokenizer and dictionary are adapted from [Irodori-TTS #88](https://github.com/Aratako/Irodori-TTS/pull/88), based on [Rose3a's MIT-licensed dictionary](https://github.com/Rose3a/irodori-v5-split-dict). Long-text splitting incorporates [#79](https://github.com/Aratako/Irodori-TTS/pull/79), and audio export incorporates [#92](https://github.com/Aratako/Irodori-TTS/pull/92). See the bundled [MIT license](src/modules/vendor/IRODORI_LICENSE).
+
+Duration prediction and the fast decoder are adapted from Irodori-TTS [671c62b](https://github.com/Aratako/Irodori-TTS/commit/671c62b) and [883a3ae](https://github.com/Aratako/Irodori-TTS/commit/883a3ae). The LFM layers include adaptations from Hugging Face Transformers (Copyright The HuggingFace Team, [Apache License 2.0](src/modules/vendor/dacvae/LICENSE)). [Fast Decoder weights](https://huggingface.co/Aratako/Semantic-DACVAE-Japanese-32dim-Fast-Decoder/tree/07a777cadedefe89c69a542abf3299b9f90e98c0) are downloaded separately.
+
+The per-section CUDA Graph evaluator is adapted from [Irodori-TTS rf.py](https://github.com/Aratako/Irodori-TTS/blob/ee0d11b/irodori_tts/rf.py) under the bundled [MIT license](src/modules/vendor/IRODORI_LICENSE).

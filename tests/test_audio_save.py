@@ -12,6 +12,19 @@ save = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(save)
 
 class SaveAudioTests(unittest.TestCase):
+    def test_peak_gain_is_per_file_and_preserves_stereo_balance(self):
+        samples = torch.tensor([[[2., -1.], [.5, -.25]], [[.5, -.25], [.25, 0.]]])
+        original = samples.clone()
+        with tempfile.TemporaryDirectory() as root:
+            for fmt in ("wav", "flac"):
+                paths = save.save_audio({"waveform": samples, "sample_rate": 48000},
+                                        root, "peak", "", fmt, "192", 16)
+                for i, item in enumerate(paths):
+                    data, _ = sf.read(Path(root) / item["subfolder"] / item["filename"], dtype="float32")
+                    expected = original[i] / (2 if i == 0 else 1)
+                    torch.testing.assert_close(torch.from_numpy(data.T), expected, atol=1/32768, rtol=0)
+        torch.testing.assert_close(samples, original)
+
     def test_templates_and_paths(self):
         with tempfile.TemporaryDirectory() as root:
             now = datetime(2026, 9, 29, 15, 30, 45)

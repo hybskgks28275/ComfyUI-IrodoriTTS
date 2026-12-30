@@ -2239,7 +2239,7 @@ class TextToLatentRFDiT(nn.Module):
 
     @property
     def dtype(self) -> torch.dtype:
-        return next(self.parameters()).dtype
+        return self.out_proj.weight.dtype
 
     def as_dict(self) -> dict:
         return asdict(self.cfg)

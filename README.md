@@ -14,7 +14,7 @@ ComfyUI V3 API（`ComfyExtension` / `io.ComfyNode` / `define_schema`）形式で
 | `text_speaker` | 読み上げテキスト＋Speaker Inversion |
 | `text_caption_speaker` | 読み上げテキスト＋キャプション＋Speaker Inversion |
 
-日本語の音声を48 kHz・モノラルのComfyUI `AUDIO`として出力します。
+日本語の音声を標準48 kHzまたは高速24 kHz・モノラルのComfyUI `AUDIO`として出力します。
 参照音声の書き起こしは不要です。学習済みのSpeaker InversionとLoRAの推論時の適用に対応します。学習とモデルを量子化する処理は含みません。
 
 ## 表示言語
@@ -31,9 +31,11 @@ ComfyUI V3 API（`ComfyExtension` / `io.ComfyNode` / `define_schema`）形式で
 
 - Python 3.10以上で動作するComfyUI
 - V3 API（`comfy_api.latest`）の`MultiCombo`・`MultiType`に対応するComfyUI
-- Git（リポジトリと依存パッケージの取得に使用）
+- Git（git cloneでインストールする場合）
 - GPUで生成する場合はCUDA対応のPyTorchとNVIDIA GPU。通常版はCPUでも実行できますが、生成に時間がかかります。
 - 量子化版を使用する場合は、後述する量子化方式ごとのGPU要件を満たす環境
+
+v4・v5共通のDACVAEは同梱しています。CUDAではSnake活性化関数に `torch.compile` を使うため、初回生成時にコンパイル時間がかかります。CPUやコンパイルが利用できない環境では通常のPyTorch演算で実行します。
 
 ### ComfyUI-Managerでインストール
 
@@ -171,6 +173,8 @@ ComfyUI/models/irodori_tts/
 
 Speaker Inversionを使う場合は`mode=text_speaker`または`text_caption_speaker`とし、`speaker_embedding`でファイルを選択します。後者では`caption`も入力します。参照音声の代わりに話者埋め込みを使用するため、`reference_audio`は接続しないでください。`cfg_reference`で話者条件の誘導強度を調整できます。`speaker_uncond_mode`は既定の`mask`と`noise`から選択でき、話者条件のない側のCFG計算方式を指定します。その他のモードでは`speaker_embedding`を使用しません。
 
+量子化モデルとLoRAの併用にはPEFT 0.20系を使用します。更新時は `requirements.txt` を再インストールしてください。
+
 LoRAはすべてのモードで`lora_adapter`から1つ選択でき、Speaker Inversionとの併用も可能です。公式Irodori-TTSで出力したPEFT形式のフォルダーを使用します。`lora_strength`は0～2で指定し、1が学習時のスケール、0ではアダプター全体を適用しません。`none`を選択した場合もベースモデルを使用します。重みの形式は`adapter_model.safetensors`に対応します。
 
 どちらも学習に使用したベースモデルと対応するものを選んでください。Small用をLargeへ適用するなど、構造が異なる組み合わせには対応しません。同じ構造でも異なるベースモデルでの品質は保証されません。
@@ -199,21 +203,32 @@ Generateの `model_name` で `Irodori-TTS-v5-Small` を選んでください。�
 | `seconds` | 0で自動予測。正の値で生成する秒数を指定（v5は最大60秒、v4系は最大30秒） |
 | `duration_scale` | 1.0。自動予測の長さを倍率調整。seconds指定時は使われません |
 | `device` | autoでCUDAを優先、CUDAがなければCPU |
-| `precision` | fp32。bf16も選択可能（対応CUDA GPUのみ。量子化ではありません） |
+| `precision` | 通常版は既定の `fp32` に加え、CUDAで `fp16`、対応GPUで `bf16` を選択可能。量子化モデルはBF16固定 |
+| `codec_model` | `standard`（既定、48 kHz）または `fast`（24 kHz）。参照音声のエンコーダーは共通です。切り替えるとモデルとコーデックを再ロードします |
+| `cuda_graph` (CUDA Graph) | v5通常版のRFサンプリングを高速化します。既定はオフ。NVIDIA GPUで `dynamic_vram` をオフにし、モデルがVRAMに収まる場合に使用してください。CPU、v4、量子化モデル、Dynamic VRAM動作時は通常推論になります。区間ごとにグラフを記録するため、ステップ数が少ない場合は遅くなることがあります。 |
+| `predict_only` | オンでモデルを読み込み、音声の長さを予測して「メモリ解放」の下とログに表示します。音声生成と保存はスキップします |
 | `codec_device` | cpu。参照音声のエンコード／生成音声のデコードをCPUで行いVRAMを節約 |
 | `allow_download` | true。不足したモデルファイルを実行時に取得 |
 | `unload_after_generate` | false。モデルを保持して次回の生成に再利用。trueで生成後に解放 |
 | `model_name` | Irodori-TTS-v4.1-Small。Small／Largeを選択 |
 | `dynamic_vram` | true。ComfyUI本体のDynamic VRAMが有効なCUDA環境では、TTSモデルの重みを必要に応じて転送・退避 |
-| `split_rare_tokens` | true。Smallのまれな長いトークンを分割し、読み間違いを抑えるための設定。入力文自体は変更せず、Largeには適用しません。変更時はモデルを再ロード |
+| `split_rare_tokens` | 既定はオン。v5は辞書の登録語を補正し、モデルを再ロードせずに切り替えます。v4 Smallはまれなトークンを分割し、変更時に再ロードします。Largeには適用しません。 v5の[補正辞書](src/modules/vendor/irodori_v5/v5_token_splits.tsv)は本文だけに適用し、タグやキャプションは対象外です。 |
 | `length_check` | false。v4.1-Smallで `seconds=0` の場合、読み終わりから音声長を推定し、必要なら同じシードで短く再生成します。再生成や再試行がある場合は処理時間が増えます。 |
+
+v4 Largeで `fp16` を選択した場合、数値のオーバーフローを防ぐため、事前学習済みテキストエンコーダーはBF16（非対応GPUではFP32）で動作します。
+
+CUDA Graphは生成区間ごとに作成し、次の生成には持ち越しません。`cudaMallocAsync` を使用した検証ではモデル解放後もPyTorchの割り当てが96 MiB残りました。VRAMに余裕がない場合はオフのまま使用してください。
+
+**音声長の予測**では `seconds=0` で自動予測し、固定秒数なら各区間の指定時間を使います。分割生成では無音時間も加算します。末尾の無音除去や長さチェックで実際の音声は短くなる場合があります。生成するには `predict_only` をオフに戻します。
+
+**高速デコーダー**は初回使用時に専用の `weights.pth` を取得します。波形への変換を高速化するため、出力の帯域は12 kHzまでです。24 kHzでMP3保存する場合は160 kbps以下を指定してください。
 
 生成ノードの数値入力は、クラシック表示の左右矢印、Nodes 2.0の−／＋を押し続けると連続して増減します。
 短いクリックは1段階、約0.35秒の長押し後は約0.075秒ごとに1段階変更します。
 整数・小数それぞれの刻み幅と上下限を守り、ボタンを離す、矢印から外れる、Escapeを押す、または画面のフォーカスが外れると停止します。
 数値の直接入力と中央からのドラッグ操作も使えます。Irodori TTS生成ノードだけに適用し、クラシック表示とNodes 2.0の両方に対応します。
 
-**長文の分割生成**（`long_generation`、既定オフ）を有効にすると、全6モードで原稿を句読点や改行を優先して分割し、順番に生成します。`chunk_max_chars` は1区間の最大文字数（既定80）、`pause_ms` は区間間の無音時間（既定250 ms、0で無音追加なし）です。`seconds=0` では各区間の長さを自動予測し、固定秒数は各区間に適用します。シードは先頭区間から1ずつ増えます。連結結果は1つの `AUDIO` として保存・試聴できます。
+**長文の分割生成**（`long_generation`、既定オフ）を有効にすると、全6モードで原稿を句読点や改行を優先して分割し、順番に生成します。`chunk_max_chars` はタグを除いた1区間の目安文字数（既定80、スコープ付きタグ内は分割しません）、`pause_ms` は区間間の無音時間（既定250 ms、0で無音追加なし）です。`seconds=0` では各区間の長さを自動予測し、固定秒数は各区間に適用します。シードは先頭区間から1ずつ増えます。連結結果は1つの `AUDIO` として保存・試聴できます。
 テキストのトークン長、参照上限、末尾のトリミング、音量正規化は公式推論の設定に従います。
 各参照音声は1バッチのみ、ステレオは平均してモノラル化し、サンプルレートは公式コーデック側で変換します。
 公式モデルの参照上限は120秒です。参照の短さやcaptionとの矛盾は音声品質に影響します。
@@ -242,6 +257,8 @@ TTSモデルはComfyUIの自動退避の対象外となります。保持したT
 ノードの設定だけでComfyUI本体のDynamic VRAMを有効化することはありません。
 キャンセルはサンプリングの各ステップと推論の段階間で確認します。
 モデルのダウンロード／ロードとコーデックの処理中は、その処理が戻るまでキャンセルが反映されない場合があります。
+
+保存時にピークがフルスケールを超えた場合は、ファイルごとに全チャンネルを同じ比率で縮小し、音割れを抑えます。
 
 ### Attentionの設定
 
@@ -284,6 +301,8 @@ ComfyUI/models/irodori_tts/
     tokenizer/tokenizer.json
     tokenizer/tokenizer_config.json
   Semantic-DACVAE-Japanese-32dim/
+    weights.pth
+  Semantic-DACVAE-Japanese-32dim-Fast-Decoder/
     weights.pth
 ```
 
@@ -344,6 +363,7 @@ python tests/smoke_personalization.py --comfy-root "<ComfyUI本体のパス>" --
 - [Large公式量子化モデル](https://huggingface.co/Aratako/Irodori-TTS-v4-Large-Quantized)（Gemma）
 - [公式推論コード](https://github.com/Aratako/Irodori-TTS)
 - [音声コーデック](https://huggingface.co/Aratako/Semantic-DACVAE-Japanese-32dim)
+- [Fast Decoder (24 kHz)](https://huggingface.co/Aratako/Semantic-DACVAE-Japanese-32dim-Fast-Decoder)
 
 ノードのコードはMITライセンスです。同梱コードの出典・変更点は`THIRD_PARTY.md`に記載しています。
 モデルと依存ライブラリはそれぞれのライセンス・モデルカードに従います。
@@ -403,7 +423,7 @@ WAVのビットレートはサンプルレート・チャンネル数・ビッ�
 
 追加するモデルは、このノードのIrodoriランタイムと互換性が必要です。通常版はリポジトリ直下に`model.safetensors`、量子化版は`方式/model.safetensors`、両方とも`tokenizer/`が必要です。任意のTTSモデルや、異なる構造の新バージョンが自動的に使えるわけではありません。
 
-取得先は`models/irodori_tts/<model_name>/`です。必要なファイルが揃っている場合は再取得しないため、URLやrevisionを変更して別の重みを使う場合は、新しい`model_name`で追加してください。共通コーデックのURLとrevisionは`codec`項目で指定します。通常は変更不要です。
+取得先は`models/irodori_tts/<model_name>/`です。必要なファイルが揃っている場合は再取得しないため、URLやrevisionを変更して別の重みを使う場合は、新しい`model_name`で追加してください。標準と高速コーデックのURLとrevisionはそれぞれ`codec`と`fast_codec`で指定します。通常は変更不要です。
 設定の形式・名前の重複・未対応方式などに問題がある場合は、起動ログに`models.json`のパスと理由を表示します。JSONではコメントや末尾の余分なカンマは使用できません。
 
 

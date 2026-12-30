@@ -98,7 +98,9 @@ def default_runtime_device() -> str:
 
 def list_available_runtime_precisions(device: str | torch.device) -> list[str]:
     resolved = resolve_runtime_device(device)
-    if resolved.type in ("cuda", "xpu"):
+    if resolved.type == "cuda":
+        return ["fp32", "bf16", "fp16"]
+    if resolved.type == "xpu":
         return ["fp32", "bf16"]
     return ["fp32"]
 
@@ -384,8 +386,18 @@ def _move_inference_module(
 ) -> torch.nn.Module:
     # Convert each tensor before/on transfer; avoid staging the full FP32 model
     # on the GPU when BF16 was requested (especially for v4-Large).
+    # T5Gemma activations can overflow FP16 before the condition projector.
+    backbone = getattr(module, "pretrained_text_backbone", None)
+    protected = set()
+    if dtype == torch.float16 and backbone is not None:
+        backbone_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float32
+        protected.update(map(id, backbone.parameters()))
+        protected.update(map(id, backbone.buffers()))
+
     def convert(tensor):
         target_dtype = dtype if tensor.is_floating_point() else tensor.dtype
+        if id(tensor) in protected and tensor.is_floating_point():
+            target_dtype = backbone_dtype
         return tensor.to(device=device, dtype=target_dtype)
 
     # PyTorch swaps wrapper subclasses and their internal quantized tensors.
@@ -397,11 +409,15 @@ def resolve_runtime_dtype(*, precision: str, device: torch.device) -> torch.dtyp
     mode = str(precision).strip().lower()
     if mode == "fp32":
         return torch.float32
+    if mode == "fp16":
+        if device.type != "cuda":
+            raise ValueError("FP16 requires CUDA.")
+        return torch.float16
     if mode == "bf16":
         if device.type not in ("cuda", "xpu"):
             raise ValueError("precision='bf16' currently requires CUDA or XPU device.")
         return torch.bfloat16
-    raise ValueError(f"Unsupported precision={precision!r}. Expected one of: fp32, bf16.")
+    raise ValueError(f"Unsupported precision={precision!r}. Expected one of: fp32, bf16, fp16.")
 
 
 def resolve_cfg_scales(
@@ -710,7 +726,7 @@ class InferenceRuntime:
         self.default_max_ref_seconds = float(default_max_ref_seconds)
         self.watermarker = SilentCipherWatermarker(device=str(self.codec_device))
         self._infer_lock = threading.Lock()
-        self._model_dtype = next(self.model.parameters()).dtype
+        self._model_dtype = next(getattr(self.model, "out_proj", self.model).parameters()).dtype
         self._lora_adapter_names: dict[str, str] = {}
         self._reference_latents: OrderedDict[tuple, tuple[torch.Tensor, list[str]]] = OrderedDict()
 
@@ -937,7 +953,7 @@ class InferenceRuntime:
         batch_size: int,
         messages: list[str],
     ) -> tuple[torch.Tensor | None, torch.Tensor | None]:
-        runtime_dtype = next(self.model.parameters()).dtype
+        runtime_dtype = next(getattr(self.model, "out_proj", self.model).parameters()).dtype
         max_ref_seconds = (
             self.default_max_ref_seconds
             if req.max_ref_seconds is None
@@ -1135,7 +1151,7 @@ class InferenceRuntime:
                 "Use exactly one speaker conditioning source."
             )
 
-        runtime_dtype = next(self.model.parameters()).dtype
+        runtime_dtype = next(getattr(self.model, "out_proj", self.model).parameters()).dtype
         speaker_embedding = load_speaker_inversion_payload(req.ref_embed)["speaker_embedding"]
         state, mask = speaker_inversion_batch_tensors(
             speaker_embedding,
@@ -1148,6 +1164,16 @@ class InferenceRuntime:
             f"tokens={state.shape[1]} uncond_mode={req.speaker_uncond_mode}."
         )
         return state, mask
+
+    def predict_seconds(self, req, *, log_fn):
+        plan = self._plan_request(req, log_fn=log_fn)
+        with (
+            self._infer_lock,
+            self._prepare_lora_for_request(req.lora_adapter, messages=[], stage_timings=[], log_fn=log_fn),
+            torch.inference_mode(),
+        ):
+            self._prepare_request_conditions(plan, log_fn=log_fn)
+        return plan.target_samples / self.codec.decode_sample_rate
 
     def synthesize(
         self,
@@ -1610,7 +1636,7 @@ class InferenceRuntime:
             log_fn(msg)
         log_fn(f"[runtime] prepare_reference: {stage_sec * 1000.0:.1f} ms")
 
-        hop_length = int(self.codec.model.hop_length)
+        hop_length = int(self.codec.decode_hop_length)
         if manual_seconds is not None:
             clamped_seconds = min(max_seconds, max(min_seconds, manual_seconds))
             if clamped_seconds != manual_seconds:
@@ -1620,7 +1646,7 @@ class InferenceRuntime:
                 )
                 messages.append(duration_msg)
                 log_fn(duration_msg)
-            target_samples = max(1, int(clamped_seconds * self.codec.sample_rate))
+            target_samples = max(1, int(clamped_seconds * self.codec.decode_sample_rate))
             latent_steps = math.ceil(target_samples / hop_length)
             duration_msg = f"info: using manual duration {clamped_seconds:.3f}s."
             messages.append(duration_msg)
@@ -1687,8 +1713,8 @@ class InferenceRuntime:
                 self.last_duration_tokens = self._duration_tokens(text_ids, text_mask, token_frames)
             pred_frames = torch.expm1(pred_log_frames).float().mean().item()
             scaled_frames = pred_frames * duration_scale
-            min_frames = max(1, math.ceil(min_seconds * self.codec.sample_rate / hop_length))
-            max_frames = max(1, math.floor(max_seconds * self.codec.sample_rate / hop_length))
+            min_frames = max(1, math.ceil(min_seconds * self.codec.decode_sample_rate / hop_length))
+            max_frames = max(1, math.floor(max_seconds * self.codec.decode_sample_rate / hop_length))
             latent_steps = int(round(scaled_frames))
             latent_steps = max(min_frames, min(max_frames, latent_steps))
             target_samples = int(latent_steps * hop_length)
@@ -1697,14 +1723,14 @@ class InferenceRuntime:
             msg = (
                 f"info: predicted duration frames={pred_frames:.1f}, "
                 f"scale={duration_scale:.3f}, using_frames={latent_steps} "
-                f"({target_samples / float(self.codec.sample_rate):.3f}s)."
+                f"({target_samples / float(self.codec.decode_sample_rate):.3f}s)."
             )
             messages.append(msg)
             log_fn(msg)
             log_fn(f"[runtime] predict_duration: {stage_sec * 1000.0:.1f} ms")
         else:
             fallback_seconds = 30.0
-            target_samples = int(fallback_seconds * self.codec.sample_rate)
+            target_samples = int(fallback_seconds * self.codec.decode_sample_rate)
             latent_steps = math.ceil(target_samples / hop_length)
             msg = "info: checkpoint has no duration predictor; falling back to 30.000s."
             messages.append(msg)
@@ -1774,7 +1800,7 @@ class InferenceRuntime:
                         std_threshold=float(req.tail_std_threshold),
                         mean_threshold=float(req.tail_mean_threshold),
                     )
-                    flattening_samples = int(flattening_point * int(self.codec.model.hop_length))
+                    flattening_samples = int(flattening_point * int(self.codec.decode_hop_length))
                     if flattening_samples > 0:
                         max_samples = min(max_samples, flattening_samples)
                 trimmed_audios.append(audio_i[:, :max_samples])
@@ -1789,7 +1815,7 @@ class InferenceRuntime:
                         std_threshold=float(req.tail_std_threshold),
                         mean_threshold=float(req.tail_mean_threshold),
                     )
-                    flattening_samples = int(flattening_point * int(self.codec.model.hop_length))
+                    flattening_samples = int(flattening_point * int(self.codec.decode_hop_length))
                     if flattening_samples > 0:
                         max_samples = min(max_samples, flattening_samples)
                 trimmed_audios.append(audio_i[:, :max_samples])
@@ -1801,7 +1827,7 @@ class InferenceRuntime:
             t0 = _measure_start(self.codec_device)
             trimmed_audios = self.watermarker.encode_batch(
                 trimmed_audios,
-                sample_rate=int(self.codec.sample_rate),
+                sample_rate=int(self.codec.decode_sample_rate),
             )
             stage_sec = _measure_end(self.codec_device, t0)
             stage_timings.append(("silentcipher_watermark", stage_sec))
@@ -1819,7 +1845,7 @@ class InferenceRuntime:
         return SamplingResult(
             audio=trimmed_audios[0],
             audios=trimmed_audios,
-            sample_rate=int(self.codec.sample_rate),
+            sample_rate=int(self.codec.decode_sample_rate),
             stage_timings=stage_timings,
             total_to_decode=total_to_decode,
             used_seed=used_seed,

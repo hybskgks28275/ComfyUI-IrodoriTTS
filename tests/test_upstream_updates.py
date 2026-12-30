@@ -23,7 +23,31 @@ tokenizer = importlib.import_module(f"{vendor}.tokenizer")
 split = importlib.import_module(f"{vendor}.token_split")
 
 
+class MixedPrecisionTests(unittest.TestCase):
+    def test_fp16_protects_pretrained_encoder(self):
+        for supported, expected in [(True, torch.bfloat16), (False, torch.float32)]:
+            with self.subTest(bf16=supported), patch.object(torch.cuda, "is_bf16_supported", return_value=supported):
+                model = torch.nn.Module()
+                model.pretrained_text_backbone = torch.nn.Linear(2, 2)
+                model.pretrained_text_backbone.register_buffer("positions", torch.arange(2))
+                model.out_proj = torch.nn.Linear(2, 2)
+                runtime._move_inference_module(model, device=torch.device("cpu"), dtype=torch.float16)
+                self.assertEqual(model.pretrained_text_backbone.weight.dtype, expected)
+                self.assertEqual(model.pretrained_text_backbone.positions.dtype, torch.long)
+                self.assertEqual(model.out_proj.weight.dtype, torch.float16)
+
+
 class TokenSplitTests(unittest.TestCase):
+    def test_v5_dictionary_only_replaces_spoken_tokens(self):
+        v5 = importlib.import_module(f"{PACKAGE}.modules.vendor.irodori_v5.token_split")
+        self.assertEqual(v5.load_token_splits()["源泉徴収票"], ("源泉", "徴収", "票"))
+        tokens = ["[UNK]", "GOOGLE", "Google", "[", "]", "通常"]
+        backend = Tokenizer(Unigram([(word, -1.) for word in tokens], unk_id=0))
+        splitter = v5.RareTokenSplitter(backend, {"GOOGLE": ("Google",)})
+        self.assertEqual(splitter.encode("[GOOGLE]GOOGLE通常"), [3, 1, 4, 2, 5])
+        self.assertEqual(backend.encode("GOOGLE").ids, [1])
+
+
     def test_rare_and_forced_split_preserves_source_vocab_bos_mask_and_truncation(self):
         vocab = [("[UNK]", 0.), ("[BOS]", 0.), ("[PAD]", 0.),
                  ("浦和レッズ", -14.), ("浦", -10.), ("和", -10.), ("レ", -10.), ("ッ", -10.), ("ズ", -10.),
@@ -105,7 +129,7 @@ class LengthCheckTests(unittest.TestCase):
 
         class Runtime:
             model_cfg = types.SimpleNamespace(num_layers=12, num_heads=20, model_dim=1280, latent_patch_size=1)
-            codec = types.SimpleNamespace(sample_rate=48000, model=types.SimpleNamespace(hop_length=1920))
+            codec = types.SimpleNamespace(sample_rate=48000, decode_sample_rate=48000, decode_hop_length=1920, model=types.SimpleNamespace(hop_length=1920))
             model = object()
 
             def synthesize(self, request, log_fn, step_callback):
@@ -157,7 +181,7 @@ class ReferenceCacheTests(unittest.TestCase):
         rt.model = torch.nn.Linear(1, 1)
         rt.model_cfg = types.SimpleNamespace(use_speaker_condition_resolved=True, speaker_patch_size=1, latent_patch_size=1, latent_dim=32)
         rt.model_device = torch.device("cpu")
-        rt.codec = types.SimpleNamespace(sample_rate=48000, model=types.SimpleNamespace(hop_length=1920))
+        rt.codec = types.SimpleNamespace(sample_rate=48000, decode_sample_rate=48000, decode_hop_length=1920, model=types.SimpleNamespace(hop_length=1920))
         rt.default_max_ref_seconds = 120.
         rt._reference_latents = OrderedDict()
         req = runtime.SamplingRequest(text="test", ref_wavs=["ref.wav"], reference_cache_key=("clip",))
