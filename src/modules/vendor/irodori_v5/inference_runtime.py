@@ -121,8 +121,6 @@ class RuntimeKey:
     codec_precision: str = "fp32"
     codec_deterministic_encode: bool = True
     codec_deterministic_decode: bool = True
-    # Encode reading text without rare long tokens (see token_split.py). The rule was tuned
-    # on v4.1 Small and is not evaluated on v5 yet.
     comfy_dynamic_vram: bool = False
     split_rare_tokens: bool = False
 
@@ -179,15 +177,8 @@ class InferenceRuntime:
         self.model = model
         # Captions always use the tokenizer as trained; reading text can avoid rare tokens.
         self.caption_tokenizer = tokenizer
-        self.tokenizer = tokenizer
-        if key.split_rare_tokens:
-            if model_cfg.text_tokenizer_repo != SPLIT_TOKENIZER_REPO:
-                raise ValueError(
-                    "split_rare_tokens is only available for checkpoints that use the "
-                    f"{SPLIT_TOKENIZER_REPO} tokenizer (its thresholds are on that tokenizer's "
-                    f"score scale); this checkpoint uses {model_cfg.text_tokenizer_repo}."
-                )
-            self.tokenizer = tokenizer.with_rare_token_split()
+        self._split_tokenizer = None
+        self.set_token_split(key.split_rare_tokens)
         self.codec = codec
         self.defaults = InferenceDefaults.from_train_config(train_cfg)
         self.watermarker = SilentCipherWatermarker(device=str(self.codec_device))
@@ -234,11 +225,20 @@ class InferenceRuntime:
             codec=codec,
         )
 
+    def set_token_split(self, enabled: bool) -> None:
+        """Switch reading tokenizers without reloading weights or changing captions."""
+        if enabled and self._split_tokenizer is None:
+            if self.model_cfg.text_tokenizer_repo != SPLIT_TOKENIZER_REPO:
+                raise ValueError(f"Token splitting requires {SPLIT_TOKENIZER_REPO}.")
+            self._split_tokenizer = self.caption_tokenizer.with_rare_token_split()
+        self.tokenizer = self._split_tokenizer if enabled else self.caption_tokenizer
+
     def unload(self) -> None:
         """Drop the model, tokenizer and codec and release their device memory. The runtime
         cannot be used afterwards."""
         del self.model
         del self.tokenizer
+        del self._split_tokenizer
         del self.caption_tokenizer
         del self.codec
         release_device_memory(self.model_device, self.codec_device)
@@ -253,10 +253,10 @@ class InferenceRuntime:
     @property
     def _hop_length(self) -> int:
         """Audio samples per latent frame."""
-        return int(self.codec.model.hop_length)
+        return int(self.codec.decode_hop_length)
 
     def _frames_to_seconds(self, frames: int) -> float:
-        return frames * self._hop_length / float(self.codec.sample_rate)
+        return frames * self._hop_length / float(self.codec.decode_sample_rate)
 
     # ---------------------------------------------------------------------------- LoRA
 
@@ -340,6 +340,16 @@ class InferenceRuntime:
         self.model.eval()
 
     # ----------------------------------------------------------------------- synthesis
+
+    def predict_seconds(self, req, *, log_fn):
+        plan = self._plan_request(req, log_fn=log_fn)
+        with (
+            self._infer_lock,
+            self._select_lora_adapter(req, messages=[], stage_timings=[], log_fn=log_fn),
+            torch.inference_mode(),
+        ):
+            self._prepare_request(plan, include_untagged_text=False, log_fn=log_fn)
+        return plan.target_samples / self.codec.decode_sample_rate
 
     def synthesize(
         self,
@@ -471,6 +481,7 @@ class InferenceRuntime:
             max_style_len=max_style_len,
             guidance=guidance,
             rf_options={
+                "rf_cuda_graph": req.rf_cuda_graph,
                 "cfg_guidance_mode": guidance_mode,
                 **noise_options,
                 **speaker_kv_options,
@@ -723,7 +734,7 @@ class InferenceRuntime:
         """``(frames to generate, audio samples to keep)``: the request's ``seconds`` if it
         sets them, else the Duration Predictor's estimate, within the plan's bounds."""
         max_samples = (
-            math.floor(plan.max_seconds * self.codec.sample_rate)
+            math.floor(plan.max_seconds * self.codec.decode_sample_rate)
             if math.isfinite(plan.max_seconds)
             else None
         )
@@ -747,7 +758,7 @@ class InferenceRuntime:
             )
             plan.messages.append(msg)
             log_fn(msg)
-        target_samples = max(1, int(clamped_seconds * self.codec.sample_rate))
+        target_samples = max(1, int(clamped_seconds * self.codec.decode_sample_rate))
         target_frames = math.ceil(target_samples / self._hop_length)
         msg = f"info: using manual duration {clamped_seconds:.3f}s."
         plan.messages.append(msg)
@@ -773,7 +784,7 @@ class InferenceRuntime:
         }
         log_frames = self.model.duration_from_batch(duration_batch)
         predicted_frames = torch.expm1(log_frames).float().mean().item()
-        min_frames = max(1, math.ceil(plan.min_seconds * self.codec.sample_rate / hop_length))
+        min_frames = max(1, math.ceil(plan.min_seconds * self.codec.decode_sample_rate / hop_length))
         max_frames = math.inf if max_samples is None else max(1, max_samples // hop_length)
         target_frames = int(round(predicted_frames * plan.duration_scale))
         target_frames = max(min_frames, min(max_frames, target_frames))
@@ -786,7 +797,7 @@ class InferenceRuntime:
         msg = (
             f"info: predicted duration frames={predicted_frames:.1f}, "
             f"scale={plan.duration_scale:.3f}, using_frames={target_frames} "
-            f"({target_samples / float(self.codec.sample_rate):.3f}s)."
+            f"({target_samples / float(self.codec.decode_sample_rate):.3f}s)."
         )
         plan.messages.append(msg)
         log_fn(msg)
@@ -859,7 +870,7 @@ class InferenceRuntime:
 
         if self.watermarker.ready:
             start = start_timer(self.codec_device)
-            audios = self.watermarker.encode_batch(audios, sample_rate=int(self.codec.sample_rate))
+            audios = self.watermarker.encode_batch(audios, sample_rate=int(self.codec.decode_sample_rate))
             _record_stage(
                 [plan], "silentcipher_watermark", elapsed_seconds(start, self.codec_device), log_fn
             )
@@ -876,7 +887,7 @@ class InferenceRuntime:
         return SamplingResult(
             audio=audios[0],
             audios=audios,
-            sample_rate=int(self.codec.sample_rate),
+            sample_rate=int(self.codec.decode_sample_rate),
             stage_timings=plan.stage_timings,
             total_to_decode=total_to_decode,
             used_seed=plan.used_seed,

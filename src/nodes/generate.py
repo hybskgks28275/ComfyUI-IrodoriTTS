@@ -102,7 +102,7 @@ class IrodoriTTSGenerate(io.ComfyNode):
                                tooltip="Use 0 to predict the duration automatically, or specify a fixed duration in seconds."),
                 io.Float.Input("duration_scale", default=1.0, min=0.1, max=3.0, step=0.05),
                 io.Combo.Input("device", options=["auto", "cuda", "cpu"], default="auto"),
-                io.Combo.Input("precision", options=["fp32", "bf16"], default="fp32",
+                io.Combo.Input("precision", options=["fp32", "bf16", "fp16"], default="fp32",
                                tooltip="Precision for non-quantized models. Quantized models always use BF16."),
                 io.Combo.Input("codec_device", options=["cpu", "cuda"], default="cpu"),
                 io.Boolean.Input("allow_download", default=True,
@@ -127,7 +127,7 @@ class IrodoriTTSGenerate(io.ComfyNode):
                 io.Float.Input("lora_strength", optional=True, default=1.0, min=0.0, max=2.0, step=0.05,
                                tooltip="LoRA scale multiplier. 1 uses the trained adapter scale. Changing the adapter or strength reloads the model."),
                 io.Boolean.Input("split_rare_tokens", optional=True, default=True,
-                                 tooltip="Split rare long tokens to reduce misreadings in Small models. Text is not rewritten. Large models are unaffected. Changing this setting reloads the model."),
+                                 tooltip="Correct listed words in v5 without reloading weights. v4 Small splits rare tokens and reloads on change. Large is unaffected."),
                 io.Combo.Input("attention_backend", options=list(ATTENTION_BACKENDS), optional=True, default="auto",
                                tooltip="Auto uses FlashAttention-3 when available or PyTorch SDPA. Comfy Kitchen uses INT8 attention when supported and falls back to SDPA."),
                 io.Boolean.Input("length_check", optional=True, default=False,
@@ -135,7 +135,7 @@ class IrodoriTTSGenerate(io.ComfyNode):
                 io.Boolean.Input("long_generation", optional=True, default=False,
                                  tooltip="Generate long text in sections and return one joined audio clip."),
                 io.Int.Input("chunk_max_chars", optional=True, default=80, min=20, max=1000,
-                             tooltip="Maximum characters per section. Prefer punctuation and line breaks."),
+                             tooltip="Target character count excluding tags. A scoped passage stays together even when longer."),
                 io.Int.Input("pause_ms", optional=True, default=250, min=0, max=10000,
                              tooltip="Silence between sections in milliseconds. Set to 0 for no added pause."),
                 io.String.Input("style_caption", optional=True, multiline=True, default="",
@@ -145,6 +145,12 @@ class IrodoriTTSGenerate(io.ComfyNode):
                 io.Audio.Input("continuation_audio", optional=True),
                 io.String.Input("original_text", optional=True, multiline=True, default="",
                                 tooltip="v5 transcript of the preceding audio. Put only the new speech in Text."),
+                io.Combo.Input("codec_model", options=["standard", "fast"], optional=True, default="standard",
+                               tooltip="Standard outputs 48 kHz. Fast uses the smaller 24 kHz decoder."),
+                io.Boolean.Input("predict_only", optional=True, default=False,
+                                 tooltip="Estimate audio duration including pauses. Skip sampling and saving."),
+                io.Boolean.Input("cuda_graph", optional=True, default=False,
+                                 tooltip="Capture v5 RF sampling on NVIDIA GPUs. Requires resident weights and additional VRAM."),
             ],
             outputs=[io.Audio.Output("audio")],
         )
@@ -157,7 +163,7 @@ class IrodoriTTSGenerate(io.ComfyNode):
                 speaker_uncond_mode="mask", lora_adapter=NONE, lora_strength=1.0,
                 split_rare_tokens=True, attention_backend="auto", length_check=False,
                 long_generation=False, chunk_max_chars=80, pause_ms=250, style_caption="", cfg_style=5.0, cfg_tag=5.0,
-                continuation_audio=None, original_text="") -> io.NodeOutput:
+                continuation_audio=None, original_text="", codec_model="standard", predict_only=False, cuda_graph=False) -> io.NodeOutput:
         global _RUNTIME, _RUNTIME_KEY, _RUNTIME_MANAGER, _RUNTIME_LORA_KEY
         if model_name not in MODEL_SPECS:
             raise ValueError(f"Unsupported model_name: {model_name}")
@@ -211,11 +217,13 @@ class IrodoriTTSGenerate(io.ComfyNode):
         device = ("cuda" if torch.cuda.is_available() else "cpu") if device == "auto" else device
         if (device == "cuda" or codec_device == "cuda") and not torch.cuda.is_available():
             raise ValueError("CUDA is unavailable. Set device and codec_device to cpu.")
-        if precision not in {"fp32", "bf16"}:
-            raise ValueError("precision must be fp32 or bf16.")
+        if precision not in {"fp32", "bf16", "fp16"}:
+            raise ValueError("precision must be fp32, bf16 or fp16.")
         if "/" in model_name:
             from ..modules.quantized_runtime import resolve_quantized_precision
             precision = resolve_quantized_precision(model_name, device, precision)
+        if precision == "fp16" and device != "cuda":
+            raise ValueError("FP16 requires CUDA.")
         if precision == "bf16" and (device != "cuda" or not torch.cuda.is_bf16_supported()):
             raise ValueError("bf16 requires a compatible CUDA GPU. Set precision to fp32.")
 
@@ -228,6 +236,12 @@ class IrodoriTTSGenerate(io.ComfyNode):
                            getattr(getattr(comfy, "memory_management", None), "aimdo_enabled", False))
 
         mm.throw_exception_if_processing_interrupted()
+        use_graph = bool(cuda_graph and v5 and device == "cuda" and torch.version.hip is None
+                         and not use_dynamic and "/" not in model_name and not predict_only)
+        if cuda_graph and not use_graph and not predict_only:
+            LOGGER.info("[Irodori TTS] CUDA Graph skipped. Requires non-quantized v5 on NVIDIA CUDA without Dynamic VRAM.")
+        if use_graph:
+            LOGGER.info("[Irodori TTS] CUDA Graph enabled for v5 RF sampling.")
         progress = comfy.utils.ProgressBar(len(chunks) * steps + 3)
         # Share one runtime across node instances and serialize its use/replacement.
         with _RUNTIME_LOCK, use_attention_backend(attention_backend):
@@ -246,12 +260,12 @@ class IrodoriTTSGenerate(io.ComfyNode):
                         content_key = prepare_reference(audio, reference_path)
                         reference_paths.append(str(reference_path))
                         reference_cache_key.append(content_key)
-                    checkpoint, codec = resolve_models(Path(folder_paths.models_dir) / "irodori_tts", allow_download, model_name)
+                    checkpoint, codec = resolve_models(Path(folder_paths.models_dir) / "irodori_tts", allow_download, model_name, codec_model)
                     mm.throw_exception_if_processing_interrupted()
                     key = RuntimeKey(
                         checkpoint=str(checkpoint), model_device=device, model_precision=precision,
                         codec_repo=str(codec), codec_device=codec_device, codec_precision="fp32",
-                        comfy_dynamic_vram=use_dynamic, split_rare_tokens=split_rare_tokens)
+                        comfy_dynamic_vram=use_dynamic, split_rare_tokens=False if v5 else split_rare_tokens)
                     if not use_dynamic:
                         mm.unload_all_models()
                     lora_key = (lora_stamp, lora_strength if lora_path else None)
@@ -280,6 +294,8 @@ class IrodoriTTSGenerate(io.ComfyNode):
                         _RUNTIME_LORA_KEY = lora_key
                     else:
                         LOGGER.info("[Irodori TTS] Reusing loaded %s (%s / %s)", model_name, device, precision)
+                    if v5:
+                        _RUNTIME.set_token_split(split_rare_tokens)
                     progress.update_absolute(1)
                     if _RUNTIME_MANAGER is not None:
                         with torch.inference_mode(False), torch.no_grad():
@@ -299,6 +315,7 @@ class IrodoriTTSGenerate(io.ComfyNode):
                         mm.throw_exception_if_processing_interrupted()
                         LOGGER.info("[Irodori TTS] %s", message)
 
+                    predicted = 0.0
                     pieces = []
                     sample_rate = None
                     for index, chunk in enumerate(chunks):
@@ -312,6 +329,7 @@ class IrodoriTTSGenerate(io.ComfyNode):
                             if speaker_condition and caption_text and style_caption.strip():
                                 raise ValueError("Use one style description when a reference or speaker embedding is selected.")
                             conditions = dict(
+                                rf_cuda_graph=use_graph,
                                 voice_caption=(caption_text or None) if not speaker_condition else None,
                                 style_caption=style_caption.strip() or (caption_text if speaker_condition else None),
                                 cfg_scale_voice=cfg_caption, cfg_scale_style=cfg_style, cfg_scale_tag=cfg_tag,
@@ -332,6 +350,10 @@ class IrodoriTTSGenerate(io.ComfyNode):
                             seconds=seconds or None,
                             duration_scale=duration_scale,
                         )
+                        if predict_only:
+                            predicted += _RUNTIME.predict_seconds(request, log_fn=log)
+                            progress.update_absolute(index + 1, len(chunks))
+                            continue
                         if length_check and not v5 and request.seconds is None:
                             from ..modules.vendor.irodori_tts import length_check as duration_check
                             result, length_info = duration_check.synthesize(
@@ -350,10 +372,16 @@ class IrodoriTTSGenerate(io.ComfyNode):
                         if index and pause_ms:
                             pieces.append(waveform.new_zeros((*waveform.shape[:-1], round(sample_rate * pause_ms / 1000))))
                         pieces.append(waveform)
+                    if predict_only:
+                        from comfy_execution.graph import ExecutionBlocker
+                        predicted += (len(chunks) - 1) * pause_ms / 1000
+                        log(f"Estimated audio duration: {predicted:.3f} s")
+                        succeeded = True
+                        return io.NodeOutput(ExecutionBlocker(None), ui={"irodori_seconds": [predicted]})
                     waveform = torch.cat(pieces, dim=-1) if len(pieces) > 1 else pieces[0]
                     progress.update_absolute(completed_steps + 3, completed_steps + 3)
                     succeeded = True
-                    return io.NodeOutput({"waveform": waveform, "sample_rate": sample_rate})
+                    return io.NodeOutput({"waveform": waveform, "sample_rate": sample_rate}, ui={"irodori_seconds": []})
             finally:
                 if unload_after_generate or not succeeded:
                     # Clear the entire runtime, including codec and watermark models.

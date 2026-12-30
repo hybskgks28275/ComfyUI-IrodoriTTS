@@ -27,6 +27,16 @@ class RegistryTests(unittest.TestCase):
             self.assertEqual(checkpoint,Path(tmp)/'Custom/model.safetensors')
             download.assert_called_once_with('owner/repo',revision='main',allow_patterns=['model.safetensors','tokenizer/*'],local_dir=str(Path(tmp)/'Custom'))
 
+    def test_fast_decoder_uses_separate_download_and_offline_path(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(models, "snapshot_download"), \
+                patch.object(models, "hf_hub_download") as download:
+            root = Path(tmp)
+            _, codec = models.resolve_models(root, True, codec_model="fast")
+            self.assertEqual(codec.parent.name, "Semantic-DACVAE-Japanese-32dim-Fast-Decoder")
+            self.assertEqual(download.call_args.args[0], "Aratako/" + codec.parent.name)
+            with self.assertRaisesRegex(FileNotFoundError, "Fast-Decoder"):
+                models.resolve_models(root, False, codec_model="fast")
+
     def test_quantized_variants_and_revision(self):
         config=self.config();config['models'][0].update(variants=['int8-dynamic','int4-weight-only'], revision='release-v1')
         config['default_model']='Custom/int8-dynamic'

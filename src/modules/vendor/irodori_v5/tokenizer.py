@@ -60,7 +60,7 @@ class PretrainedTextTokenizer:
         self.rare_token_splitter = None
 
     def with_rare_token_split(self) -> "PretrainedTextTokenizer":
-        """This tokenizer for reading text at inference, without rare long tokens.
+        """This tokenizer for reading text at inference, using the v5 token dictionary.
 
         See token_split.py. The result shares the Hugging Face tokenizer; this object keeps
         encoding as before (captions, and everything in training).

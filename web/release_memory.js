@@ -24,6 +24,20 @@ app.registerExtension({
                 statusMessage = message;
                 status.textContent = message();
             };
+            const executed = this.onExecuted;
+            this.onExecuted = function (message) {
+                const result = executed?.apply(this, arguments);
+                const seconds = message?.irodori_seconds?.[0];
+                if (Number.isFinite(seconds)) {
+                    setStatus(() => t(
+                        `Estimated audio duration: ${seconds.toFixed(3)} s`,
+                        `予測音声長：${seconds.toFixed(3)} 秒`
+                    ));
+                } else {
+                    setStatus(() => "");
+                }
+                return result;
+            };
             panel.append(button, status);
             panel.addEventListener("pointerdown", (event) => event.stopPropagation());
             button.addEventListener("click", async (event) => {

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -54,6 +53,14 @@ class DACVAECodec:
     deterministic_decode: bool
     normalize_db: float | None
 
+    @property
+    def decode_sample_rate(self):
+        return int(getattr(self.model.decoder, "sample_rate", self.sample_rate))
+
+    @property
+    def decode_hop_length(self):
+        return int(getattr(self.model.decoder, "samples_per_frame", self.model.hop_length))
+
     @classmethod
     def load(
         cls,
@@ -64,14 +71,7 @@ class DACVAECodec:
         deterministic_decode: bool = True,
         normalize_db: float | None = -16.0,
     ) -> DACVAECodec:
-        # Prefer installed package; fallback to local clone at ../dacvae.
-        try:
-            from dacvae import DACVAE
-        except ImportError:
-            local_repo = Path(__file__).resolve().parents[2] / "dacvae"
-            if local_repo.exists():
-                sys.path.insert(0, str(local_repo))
-            from dacvae import DACVAE
+        from ..dacvae import DACVAE
 
         location = str(repo_id).strip()
         if location.startswith("hf://"):
@@ -84,9 +84,8 @@ class DACVAECodec:
                 # Let DACVAE.load surface a clearer error if this is not a valid path/repo.
                 pass
 
-        model = DACVAE.load(location).eval().to(device)
-        if dtype is not None:
-            model = model.to(dtype=dtype)
+        from ..fast_decoder import load_codec_model
+        model = load_codec_model(DACVAE, location, device, dtype)
 
         decoder = getattr(model, "decoder", None)
         if decoder is not None and hasattr(decoder, "alpha"):
@@ -272,7 +271,8 @@ class DACVAECodec:
         """
         if latent.ndim != 3:
             raise ValueError(f"Expected latent ndim=3, got shape={tuple(latent.shape)}")
-        z = latent.transpose(1, 2).contiguous().to(self.device, dtype=self.dtype)  # (B, D, T)
+        dtype = next(self.model.decoder.parameters()).dtype
+        z = latent.transpose(1, 2).contiguous().to(self.device, dtype=dtype)  # (B, D, T)
         return self.model.decode(z)
 
     def encode_file(self, path: str | Path) -> torch.Tensor:

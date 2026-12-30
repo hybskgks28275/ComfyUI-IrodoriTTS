@@ -115,8 +115,8 @@
         "tooltip": "LoRA scale multiplier. 1 uses the trained adapter scale. Changing the adapter or strength reloads the model."
       },
       "split_rare_tokens": {
-        "name": "Split rare tokens",
-        "tooltip": "Split rare long tokens to reduce misreadings in Small models. Text is not rewritten. Large models are unaffected. Changing this setting reloads the model."
+        "name": "Correct misread words",
+        "tooltip": "Correct listed words in v5 without reloading weights. v4 Small splits rare tokens and reloads on change. Large is unaffected."
       },
       "attention_backend": {
         "name": "Attention backend",
@@ -131,8 +131,8 @@
         "tooltip": "Split long text and return one joined audio clip. Fixed seconds apply to each section."
       },
       "chunk_max_chars": {
-        "name": "Maximum characters per section",
-        "tooltip": "Prefer punctuation and line breaks when splitting."
+        "name": "Target characters per section",
+        "tooltip": "Target character count excluding tags. A scoped passage stays together even when longer."
       },
       "style_caption": {
         "name": "Style caption (v5)"
@@ -145,6 +145,18 @@
       },
       "continuation_audio": {
         "name": "Preceding audio (v5)"
+      },
+      "codec_model": {
+        "name": "Audio decoder",
+        "tooltip": "Standard outputs 48 kHz. Fast outputs 24 kHz and uses separate weights."
+      },
+      "cuda_graph": {
+        "name": "CUDA Graph",
+        "tooltip": "Accelerate standard v5 RF sampling on NVIDIA GPUs. Disable Dynamic VRAM. Uses additional VRAM."
+      },
+      "predict_only": {
+        "name": "Predict duration only",
+        "tooltip": "Show estimated audio duration under Release memory. Skip synthesis and saving."
       },
       "original_text": {
         "name": "Preceding transcript (v5)"

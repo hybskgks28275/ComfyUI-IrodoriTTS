@@ -2,7 +2,7 @@
 
 [日本語](README.md) | **English**
 
-ComfyUI custom nodes for Japanese text-to-speech with Irodori-TTS v5 Small, v4.1 Small, v4 Large, and their official quantized variants. The nodes use the ComfyUI V3 API (`ComfyExtension`, `io.ComfyNode`, and `define_schema`) and output 48 kHz mono ComfyUI `AUDIO`.
+ComfyUI custom nodes for Japanese text-to-speech with Irodori-TTS v5 Small, v4.1 Small, v4 Large, and their official quantized variants. The nodes use the ComfyUI V3 API (`ComfyExtension`, `io.ComfyNode`, and `define_schema`) and output 48 kHz (standard) or 24 kHz (fast) mono ComfyUI `AUDIO`.
 
 | Mode | Inputs |
 | --- | --- |
@@ -24,9 +24,11 @@ Node labels and custom controls are in English by default. To use Japanese, sele
 ### Requirements
 
 - ComfyUI running on Python 3.10 or newer, with V3 API support for `MultiCombo` and `MultiType`.
-- Git to clone the repository and install its Git-based codec dependency.
+- Git for installation with git clone.
 - A CUDA-enabled PyTorch installation and a compatible NVIDIA GPU for CUDA generation. Standard checkpoints also run on the CPU.
 - For quantized checkpoints, see the [GPU requirements](#official-quantized-models).
+
+The bundled DACVAE codec for v4 and v5 uses `torch.compile` for the Snake activation on CUDA. The first generation includes compilation time. CPU and environments without a working compiler use eager PyTorch operations.
 
 ### Install with ComfyUI-Manager
 
@@ -167,15 +169,30 @@ To continue a recording, connect it to `continuation_audio`, enter its transcrip
 | `seconds` | 0 for automatic duration. Set a positive value for a fixed duration of up to 60 seconds with v5 or 30 seconds with v4. |
 | `duration_scale` | 1.0. Scales the predicted duration when `seconds=0`. |
 | `device` | `auto`. Uses CUDA when available, otherwise CPU. |
-| `precision` | `fp32` for standard checkpoints. `bf16` requires a compatible CUDA GPU. |
+| `precision` | Standard models default to `fp32`. CUDA supports `fp16` and compatible GPUs support `bf16`. Quantized models use BF16. |
+| `codec_model` | `standard` (default, 48 kHz) or `fast` (24 kHz). Both share the encoder design. Changing this reloads the model and codec. |
+| `cuda_graph` (CUDA Graph) | Accelerates RF sampling on standard v5 models. Off by default. Disable `dynamic_vram` and make sure the model fits in NVIDIA GPU memory. CPU, v4, quantized models and active Dynamic VRAM use regular sampling. Each section records its own graphs, so short runs with few steps can be slower. |
+| `predict_only` | Load the model and show the estimated audio duration under Release memory and in the log. Skip sampling and saving. |
 | `codec_device` | `cpu`. Keeps codec encoding and decoding off the GPU to save VRAM. |
 | `allow_download` | `true`. Downloads missing model files at run time. |
 | `unload_after_generate` | `false`. Keeps the loaded model and codec for reuse. |
 | `dynamic_vram` | `true`. Uses ComfyUI Dynamic VRAM when enabled and running on CUDA. |
-| `split_rare_tokens` | `true`. Splits rare long tokens in Small models to reduce misreadings. Changing this setting reloads the model. |
+| `split_rare_tokens` | `true`. Correct listed words in v5 without reloading weights. v4 Small splits rare tokens and reloads on change. Large is unaffected. The [v5 dictionary](src/modules/vendor/irodori_v5/v5_token_splits.tsv) applies only to spoken text and skips tags and captions. |
 | `length_check` | `false`. With v4.1 Small and `seconds=0`, checks where the reading ends and may regenerate with the same seed at a shorter duration. Extra passes can increase generation time. |
 
-Hold a numeric arrow in the classic view or the minus/plus button in Nodes 2.0 to keep changing the value. The control respects the field's step and limits. Enable **Long generation** (`long_generation`, off by default) in any of the six modes to split a script at punctuation or line breaks and synthesize it sequentially. Set `chunk_max_chars` for the maximum characters per section (default 80) and `pause_ms` for silence between sections (default 250 ms, or 0 for none). With `seconds=0` each section gets a predicted duration. A fixed duration applies per section. The seed increases by one for each section. Connect the single joined `AUDIO` output to Save Audio for playback and export.
+When using `fp16` on v4 Large, the pretrained text encoder runs in BF16 (FP32 on GPUs without BF16 support) to prevent overflow.
+
+CUDA graphs are scoped to each section. In a test with `cudaMallocAsync`, PyTorch still reported 96 MiB allocated after model release. Leave CUDA Graph off if VRAM is tight.
+
+With `predict_only` enabled, `seconds=0` estimates duration automatically. Fixed seconds apply per section. The estimate includes pauses and precedes silence trimming and length checks. Turn prediction off to generate audio.
+
+The fast decoder downloads separate weights on first use. It speeds up waveform decoding and limits output bandwidth to 12 kHz. For MP3 export at 24 kHz, select 160 kbps or less.
+
+Hold a numeric arrow in the classic view or the minus/plus button in Nodes 2.0 to keep changing the value. The control respects the field's step and limits. Enable **Long generation** (`long_generation`, off by default) in any of the six modes to split a script at punctuation or line breaks and synthesize it sequentially. Set `chunk_max_chars` for the target characters per section (default 80, excluding tags). Scoped passages stay intact even when longer. Set `pause_ms` for silence between sections (default 250 ms, or 0 for none). With `seconds=0` each section gets a predicted duration. A fixed duration applies per section. The seed increases by one for each section. Connect the single joined `AUDIO` output to Save Audio for playback and export.
+
+For quantized LoRA inference, update dependencies from `requirements.txt` to use PEFT 0.20.x.
+
+When a file exceeds full scale, Save Audio reduces all channels by the same gain before encoding.
 
 ### Attention backend
 
@@ -191,7 +208,7 @@ INT8 Attention is independent of checkpoint quantization. Output and speed can v
 
 ### Model reuse and VRAM
 
-Generate nodes share one cached model and codec. Changing model, device, precision, effective Dynamic VRAM configuration, token splitting, or LoRA settings can reload the model. Changes to text, seed, mode, reference audio, caption, or speaker embedding reuse it. The runtime also keeps up to 32 encoded reference combinations in CPU memory, keyed by clip contents, sample rate, order, normalization, and length limits.
+Generate nodes share one cached model and codec. Changing model, device, precision, effective Dynamic VRAM configuration, v4 token splitting, or LoRA settings can reload the model. Changes to text, seed, mode, reference audio, caption, or speaker embedding reuse it. The runtime also keeps up to 32 encoded reference combinations in CPU memory, keyed by clip contents, sample rate, order, normalization, and length limits.
 
 Click **Release memory** on the Generate node to clear the shared cache after generation, or enable `unload_after_generate` to clear it automatically. Errors and cancellation also clear the cache. Cancellation is checked at each sampling step and between inference stages; a download, model load, or codec operation can take time to return.
 
@@ -220,6 +237,8 @@ ComfyUI/models/irodori_tts/
     tokenizer/tokenizer.json
     tokenizer/tokenizer_config.json
   Semantic-DACVAE-Japanese-32dim/
+    weights.pth
+  Semantic-DACVAE-Japanese-32dim-Fast-Decoder/
     weights.pth
 ```
 
@@ -312,3 +331,4 @@ This custom node is available under the [MIT license](LICENSE). The bundled code
 - [Irodori-TTS v4.1 Small](https://huggingface.co/Aratako/Irodori-TTS-v4.1-Small) and [official quantized variants](https://huggingface.co/Aratako/Irodori-TTS-v4.1-Small-Quantized)
 - [Irodori-TTS v4 Large](https://huggingface.co/Aratako/Irodori-TTS-v4-Large) and [official quantized variants](https://huggingface.co/Aratako/Irodori-TTS-v4-Large-Quantized) (Gemma terms)
 - [Semantic DACVAE audio codec](https://huggingface.co/Aratako/Semantic-DACVAE-Japanese-32dim)
+- [Fast Decoder (24 kHz)](https://huggingface.co/Aratako/Semantic-DACVAE-Japanese-32dim-Fast-Decoder)

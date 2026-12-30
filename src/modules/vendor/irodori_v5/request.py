@@ -105,6 +105,7 @@ class SamplingRequest:
     rescale_k: float | None = None
     rescale_sigma: float | None = None
     context_kv_cache: bool = True
+    rf_cuda_graph: bool = False
     speaker_kv_scale: float | None = None
     speaker_kv_min_t: float | None = None
     speaker_kv_max_layers: int | None = None
@@ -260,6 +261,7 @@ def batch_compatibility_key(
         req.rescale_k,
         req.rescale_sigma,
         req.context_kv_cache,
+        req.rf_cuda_graph,
         req.speaker_kv_scale,
         req.speaker_kv_min_t,
         req.speaker_kv_max_layers,

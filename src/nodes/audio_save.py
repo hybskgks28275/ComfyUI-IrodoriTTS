@@ -61,6 +61,10 @@ def save_audio(audio, root, filename_prefix, directory, format, bitrate, bit_dep
     results = []
     counter = 1
     for sample in waveform:
+        # Keep one gain across channels, applied after all sections are joined.
+        peak = sample.abs().amax().item()
+        if peak > 1.0:
+            sample = sample / peak
         while True:
             path = target / f"{prefix}_{counter:05d}.{format}"
             counter += 1
@@ -78,7 +82,7 @@ def save_audio(audio, root, filename_prefix, directory, format, bitrate, bit_dep
                         layout = "mono" if sample.shape[0] == 1 else "stereo"
                         encoder = container.add_stream("libmp3lame", rate=rate, layout=layout)
                         encoder.bit_rate = int(bitrate) * 1000
-                        frame = av.AudioFrame.from_ndarray(sample.clamp(-1, 1).T.contiguous().reshape(1, -1).numpy(), format="flt", layout=layout)
+                        frame = av.AudioFrame.from_ndarray(sample.T.contiguous().reshape(1, -1).numpy(), format="flt", layout=layout)
                         frame.sample_rate = rate
                         frame.pts = 0
                         container.mux(encoder.encode(frame))

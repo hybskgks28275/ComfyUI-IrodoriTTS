@@ -381,6 +381,12 @@ class RuntimeCacheTests(unittest.TestCase):
         class FakeRuntime:
             fail = False
 
+            def set_token_split(self, enabled):
+                pass
+
+            def predict_seconds(self, request, **kwargs):
+                return request.seconds or 1.5
+
             def synthesize(self, request, **kwargs):
                 owner.requests.append(request)
                 owner.reference_waves.append([sf.read(path) for path in request.ref_wavs or []])
@@ -407,7 +413,7 @@ class RuntimeCacheTests(unittest.TestCase):
         self.stack.enter_context(patch.object(comfy.utils, "ProgressBar", create=True))
         self.stack.enter_context(patch.object(folders, "models_dir", str(ROOT), create=True))
         self.stack.enter_context(patch.object(nodes, "resolve_models", side_effect=
-            lambda root, allow_download, model_name: (ROOT / model_name / "model.safetensors", ROOT / "weights.pth")))
+            lambda root, allow_download, model_name, codec_model: (ROOT / model_name / "model.safetensors", ROOT / codec_model / "weights.pth")))
         self.stack.enter_context(patch.object(torch.cuda, "is_available", return_value=True))
         self.stack.enter_context(patch.object(torch.cuda, "is_bf16_supported", return_value=True))
         nodes._clear_runtime_cache()
@@ -443,6 +449,15 @@ class RuntimeCacheTests(unittest.TestCase):
         out = self.generate(text=first + second, long_generation=True, chunk_max_chars=20, pause_ms=0)
         self.assertEqual(out.result[0]["waveform"].shape, (1, 1, 200))
 
+    def test_scoped_text_and_opening_quotes_stay_together(self):
+        split = nodes.split_long_text
+        span = "<soft>" + "あ" * 22 + "。<slow>次</slow></soft>"
+        self.assertEqual(split("前。" + span + "後。", 20), ["前。", span, "後。"])
+        quote = '"And then we left."'
+        self.assertEqual(split("First line. " + quote, 20), ["First line.", quote])
+        self.assertEqual(split("あ" * 18 + "[very calm] 次の文です。", 20),
+                         ["あ" * 18, "[very calm] 次の文です。"])
+
     def test_long_generation_split_limits_and_single_section(self):
         split = nodes.split_long_text
         self.assertEqual(split("あ" * 42, 20), ["あ" * 20, "あ" * 20, "ああ"])
@@ -461,6 +476,31 @@ class RuntimeCacheTests(unittest.TestCase):
             select.assert_called_once_with("comfy_kitchen")
         self.assertEqual(len(self.references), 1)
         self.assertEqual(attention._ATTENTION_BACKEND.get(), "auto")
+
+    def test_cuda_graph_is_opt_in_and_only_for_resident_cuda_v5(self):
+        fake = sys.modules[f"{PACKAGE}.modules.vendor.irodori_tts.inference_runtime"]
+        key = f"{PACKAGE}.modules.vendor.irodori_v5.inference_runtime"
+        with patch.dict(sys.modules, {key: fake}), patch.object(torch.version, "hip", None):
+            args = dict(model_name="Irodori-TTS-v5-Small", dynamic_vram=False, device="cuda")
+            self.generate(**args)
+            self.assertFalse(self.requests[-1].rf_cuda_graph)
+            self.generate(**args, cuda_graph=True)
+            self.assertTrue(self.requests[-1].rf_cuda_graph)
+            self.assertEqual(len(self.references), 1)
+            self.generate(model_name=args["model_name"], cuda_graph=True)
+            self.assertFalse(self.requests[-1].rf_cuda_graph)
+            self.generate(cuda_graph=True)
+            self.assertFalse(hasattr(self.requests[-1], "rf_cuda_graph"))
+
+    def test_predict_only_skips_synthesis_and_counts_pauses(self):
+        from comfy_execution.graph import ExecutionBlocker
+        result = self.generate(text="あ" * 31, long_generation=True, chunk_max_chars=20,
+                               predict_only=True, pause_ms=250)
+        self.assertIsInstance(result.result[0], ExecutionBlocker)
+        self.assertEqual(result.ui["irodori_seconds"], [3.25])
+        self.assertFalse(self.requests)
+        self.generate(codec_model="fast")
+        self.assertEqual(len(self.references), 2)
 
     def test_token_split_toggle_reloads_runtime(self):
         self.generate()
